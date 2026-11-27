@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+from contextlib import contextmanager
 from dataclasses import asdict
 
 import click
@@ -12,7 +13,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 from .advisor import get_suggestions, write_css_fix_file  # noqa: E402
-from .extractor import UIProperties, extract  # noqa: E402
+from .extractor import Session, UIProperties  # noqa: E402
 from .fixer import verify_fixes  # noqa: E402
 from .reporter import (  # noqa: E402
     print_apply_result,
@@ -31,9 +32,25 @@ def _normalise_url(url: str) -> str:
     return url
 
 
-def _extract_or_exit(url: str, timeout: int) -> UIProperties:
+@contextmanager
+def _session(timeout: int):
+    """One browser for a block of measurements, closed even on sys.exit().
+
+    Deliberately does not open the session: ``_extract_or_exit`` calls
+    ``open()`` so a missing Playwright/Chromium still becomes the friendly
+    RuntimeError message instead of a raw traceback.
+    """
+    session = Session(timeout)
     try:
-        return extract(url, timeout=timeout)
+        yield session
+    finally:
+        session.close()
+
+
+def _extract_or_exit(session: Session, url: str, timeout: int) -> UIProperties:
+    try:
+        session.open()
+        return session.measure(url, timeout=timeout)
     except RuntimeError as exc:
         # Setup problems (Playwright / Chromium missing) already carry the fix.
         console.print(f"[red]Cannot run the audit:[/red] {exc}")
@@ -49,12 +66,13 @@ def _extract_or_exit(url: str, timeout: int) -> UIProperties:
     sys.exit(1)
 
 
-def _crawl(first: UIProperties, count: int, timeout: int, persona: dict) -> list[dict]:
+def _crawl(session: Session, first: UIProperties, count: int, timeout: int,
+           persona: dict) -> list[dict]:
     """Audit up to ``count`` same-origin links discovered on the start page."""
     pages: list[dict] = []
     for link in first.same_origin_links[:count]:
         try:
-            page_props = extract(link, timeout=timeout)
+            page_props = session.measure(link, timeout=timeout)
         except Exception as exc:  # noqa: BLE001 - one bad page must not stop the run
             pages.append({"url": link, "error": str(exc).splitlines()[0][:200]})
             continue
@@ -108,8 +126,12 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
         console.print(f"[red]Persona error:[/red] {e}")
         sys.exit(1)
 
-    with console.status(f"[cyan]Rendering {url}…[/cyan]"):
-        props = _extract_or_exit(url, timeout)
+    # One browser renders the start page and every crawled link, then closes
+    # before the (slow, optional) LLM call so no process sits idle in between.
+    with _session(timeout) as session:
+        with console.status(f"[cyan]Rendering {url}…[/cyan]"):
+            props = _extract_or_exit(session, url, timeout)
+        pages = _crawl(session, props, crawl, timeout, persona_data) if crawl else None
 
     result = score(props, persona_data)
     comparison = None
@@ -133,11 +155,15 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
     if llm_suggestions:
         fixes = llm_suggestions.get("css_fixes", [])
         if apply_fixes:
-            with console.status("[magenta]Re-rendering each suggested fix…[/magenta]"):
+            with console.status("[magenta]Re-rendering each suggested fix…[/magenta]"), \
+                    _session(timeout) as session:
                 apply_result = verify_fixes(
                     fixes,
                     result,
-                    lambda css: score(extract(url, timeout=timeout, inject_css=css), persona_data),
+                    lambda css: score(
+                        session.measure(url, timeout=timeout, inject_css=css),
+                        persona_data,
+                    ),
                 )
             css_path = write_css_fix_file(
                 {
@@ -153,8 +179,6 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
         else:
             css_path = write_css_fix_file(llm_suggestions, output_path=output_path)
             console.print(f"[green]✓ CSS fixes written to[/green] [bold]{css_path}[/bold]")
-
-    pages = _crawl(props, crawl, timeout, persona_data) if crawl else None
 
     if output_json:
         payload = {

@@ -1,10 +1,18 @@
-"""Tests for ui_auditer.extractor — UIProperties dataclass and helper logic.
+"""Tests for ui_auditer.extractor — UIProperties, helper logic and Session.
 
-Note: Full browser extraction tests require Playwright + Chromium installed.
-These tests validate the dataclass and non-browser logic only.
+The dataclass tests always run. ``TestSession`` needs Playwright + Chromium;
+it skips (rather than fails) on a machine that has not run
+``playwright install``, so the suite stays usable before setup is finished.
 """
 
-from ui_auditer.extractor import UIProperties
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
+
+from ui_auditer.extractor import Session, UIProperties, extract
+
+FIXTURE = Path(__file__).parent / "fixtures" / "audit_page.html"
 
 
 class TestUIProperties:
@@ -68,3 +76,84 @@ class TestUIProperties:
         p2 = UIProperties(url="https://b.com")
         p1.fonts.append("Arial")
         assert p2.fonts == []  # no shared state
+
+
+# Two fields are not byte-stable across two renders of the same page, so they
+# are compared loosely instead of exactly:
+#   running_animations — depends where the spinner is in its keyframe cycle.
+#   text_density       — sums text line boxes over body's box, so font loading
+#                        and sub-pixel layout move it in the third decimal.
+_VOLATILE = {"running_animations", "text_density"}
+
+
+def _comparable(props: UIProperties) -> dict:
+    """asdict() minus the two fields that jitter between renders."""
+    return {k: v for k, v in asdict(props).items() if k not in _VOLATILE}
+
+
+@pytest.fixture
+def session():
+    """A real browser for one test; skips when setup is incomplete.
+
+    Function-scoped on purpose: Playwright's sync API allows one driver at a
+    time per thread, so a session cannot stay open across tests that launch
+    their own browser.
+    """
+    live = Session(timeout=20000)
+    try:
+        live.open()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    yield live
+    live.close()
+
+
+class TestSession:
+    def test_measure_matches_extract_field_for_field(self):
+        """The refactor must not drop, rename or reshape a single field."""
+
+        def _run_with(browser_owner):
+            return browser_owner(FIXTURE.as_uri())
+
+        def _via_wrapper(uri):
+            return extract(uri, timeout=20000)
+
+        def _via_session(uri):
+            with Session(20000) as live:
+                return live.measure(uri, timeout=20000)
+
+        # Sequentially: one sync driver per thread at a time.
+        wrapper = _run_with(_via_wrapper)
+        direct = _run_with(_via_session)
+        assert set(asdict(direct)) == set(asdict(wrapper))
+        assert _comparable(direct) == _comparable(wrapper)
+        assert direct.text_density == pytest.approx(wrapper.text_density, abs=0.01)
+
+    def test_injected_css_does_not_leak_into_the_next_measurement(self, session):
+        """Each measure() gets a fresh context, so --apply cannot pollute."""
+        uri = FIXTURE.as_uri()
+        # The fixture ships a 2.85:1 sample that must survive a fixed re-render.
+        assert min(session.measure(uri, timeout=20000).contrast_ratios) < 3
+
+        fixed = session.measure(
+            uri,
+            timeout=20000,
+            inject_css="body * { color: #000 !important; background: #fff !important; }",
+        )
+        assert min(fixed.contrast_ratios) > 4.5
+
+        assert min(session.measure(uri, timeout=20000).contrast_ratios) < 3
+
+    def test_close_is_idempotent_and_measure_needs_an_open_session(self):
+        live = Session()
+        with pytest.raises(RuntimeError, match="not open"):
+            live.measure(FIXTURE.as_uri())
+
+        live.open()
+        live.open()  # reuse, not a second driver
+        assert live._browser is not None
+
+        live.close()
+        live.close()
+        with pytest.raises(RuntimeError, match="not open"):
+            live.measure(FIXTURE.as_uri())
