@@ -15,6 +15,7 @@ from ui_auditer.agent import (  # noqa: E402
     BrowserTools,
     Ref,
     RefNotFound,
+    StuckWatcher,
     run_task,
 )
 from ui_auditer.extractor import Session  # noqa: E402
@@ -169,6 +170,45 @@ class TestTools:
         assert tools.page.input_value("#email") == "still@here.com"
 
 
+class TestStuckWatcher:
+    """Unit tests: the decision, without a browser or a model."""
+
+    def test_a_single_repeat_is_not_stuck(self):
+        watcher = StuckWatcher("a")
+        assert watcher.observe(1, "click", {"ref": "r#0"}, "a") is None
+        assert watcher.observe(2, "click", {"ref": "r#0"}, "a") is None
+
+    def test_the_same_action_three_times_is_stuck(self):
+        watcher = StuckWatcher("a")
+        for step in (1, 2):
+            watcher.observe(step, "click", {"ref": "r#0"}, "a")
+        verdict = watcher.observe(3, "click", {"ref": "r#0"}, "a")
+        assert verdict["reason"] == "repeated-action"
+        assert verdict["step"] == 3
+        assert "3 times in a row" in verdict["detail"]
+
+    def test_different_clicks_that_change_nothing_are_stuck(self):
+        watcher = StuckWatcher("a")
+        for step, ref in enumerate(["r#0", "r#1"], start=1):
+            assert watcher.observe(step, "click", {"ref": ref}, "a") is None
+        verdict = watcher.observe(3, "click", {"ref": "r#2"}, "a")
+        assert verdict["reason"] == "no-progress"
+        assert "left the page unchanged" in verdict["detail"]
+
+    def test_a_click_that_changes_the_page_resets_the_count(self):
+        watcher = StuckWatcher("a")
+        watcher.observe(1, "click", {"ref": "r#0"}, "a")
+        watcher.observe(2, "click", {"ref": "r#1"}, "b")
+        assert watcher.observe(3, "click", {"ref": "r#2"}, "a") is None
+
+    def test_typing_is_never_no_progress(self):
+        """Filling three fields changes no ref, and is the opposite of stuck."""
+        watcher = StuckWatcher("a")
+        for step in range(1, 4):
+            verdict = watcher.observe(step, "type", {"ref": "r#0", "text": str(step)}, "a")
+            assert verdict is None
+
+
 class TestLoop:
     def _scripted(self, calls):
         queue = list(calls)
@@ -227,13 +267,28 @@ class TestLoop:
         assert result["page_scores"] == []
 
     def test_the_step_budget_stops_a_looping_model(self, tools, site):
+        """Two steps is a budget stop, not a stuck stop: the loop never sees three."""
         def llm(messages, tool_specs):
             return {"content": "", "tool_calls": [
                 {"id": "same", "name": "snapshot", "arguments": {}}
             ]}
 
-        result = run_task("never finishes", site + "/", tools, llm=llm, max_steps=3)
-        assert len(result["steps"]) == 3
+        result = run_task("never finishes", site + "/", tools, llm=llm, max_steps=2)
+        assert len(result["steps"]) == 2
+        assert result["success"] is False
+        assert result["stuck"] is None
+
+    def test_a_repeated_action_is_caught_before_the_budget(self, tools, site):
+        def llm(messages, tool_specs):
+            return {"content": "", "tool_calls": [
+                {"id": "same", "name": "click", "arguments": {"ref": "button:Accept#0"}}
+            ]}
+
+        result = run_task("click forever", site + "/", tools, llm=llm)
+        assert len(result["steps"]) == 3  # not 12: it stopped itself
+        assert result["stuck"]["reason"] == "repeated-action"
+        assert result["stuck"]["action"] == "click"
+        assert result["steps"][-1]["stuck"] == "repeated-action"
         assert result["success"] is False
 
 

@@ -13,10 +13,11 @@ Three layers, each usable on its own:
 * ``BrowserTools``    -> ``navigate`` / ``click`` / ``type`` / ``snapshot`` / ``measure``.
 * ``run_task(...)``   -> a model picks tools until it calls ``finish``.
 
-Week 1 is the unguarded loop. Week 2 grades every page the agent lands on, so
-``run_task`` can report a score per landing alongside the transcript. Still
-not here: stale-ref retry, budgets, allowlists, vision — weeks 3-4 add what
-the eval harness proves is needed.
+Week 1 is the loop. Week 2 grades every page the agent lands on, so
+``run_task`` can report a score per landing alongside the transcript. Week 3
+adds ``StuckWatcher``: a model that loops is stopped and named instead of
+burning the rest of the budget. Still not here: allowlists and vision — the
+eval harness decides whether they are needed.
 """
 
 from __future__ import annotations
@@ -295,6 +296,52 @@ class PageScores:
         return entry
 
 
+def _page_key(url: str, refs: list[dict]) -> str:
+    """What the agent can see: the URL plus every ref on it, in order."""
+    return url + "\n" + "\n".join(ref["ref"] for ref in refs)
+
+
+class StuckWatcher:
+    """Notices a model that is looping, so the budget is not spent on it.
+
+    Two shapes of stuck: the same action issued ``repeat_limit`` times in a row,
+    and ``still_limit`` clicks or navigations in a row that leave the page
+    exactly as it was. Typing is exempt from the second: filling a field changes
+    no ref and is still progress. A single repeat is never stuck — clicking
+    Accept twice, or retrying after an alert, is normal.
+    """
+
+    def __init__(self, page_key: str, *, repeat_limit: int = 3, still_limit: int = 3):
+        self.repeat_limit = repeat_limit
+        self.still_limit = still_limit
+        self._signature: tuple[str, str] | None = None
+        self._repeats = 0
+        self._key = page_key
+        self._still = 0
+
+    def observe(self, step: int, name: str, args: dict, page_key: str) -> dict | None:
+        """Record one step; return the reason it is stuck, or None."""
+        signature = (name, json.dumps(args, sort_keys=True))
+        self._repeats = self._repeats + 1 if signature == self._signature else 1
+        self._signature = signature
+
+        if name in SCORED_ACTIONS:
+            self._still = self._still + 1 if page_key == self._key else 0
+        else:
+            self._still = 0
+        self._key = page_key
+
+        if self._repeats >= self.repeat_limit:
+            return {"reason": "repeated-action", "step": step, "action": name,
+                    "detail": f"{name} {json.dumps(args, sort_keys=True)} "
+                              f"issued {self._repeats} times in a row"}
+        if self._still >= self.still_limit:
+            return {"reason": "no-progress", "step": step, "action": name,
+                    "detail": f"{self._still} {name} actions in a row left "
+                              f"the page unchanged"}
+        return None
+
+
 SYSTEM_PROMPT = """You operate a real browser to complete a task one action at a time.
 
 Refs look like role:name#nth and only exist if a snapshot listed them; never invent one.
@@ -357,21 +404,27 @@ def run_task(
     With ``persona``, the entry page and every navigation or click after it are
     measured in place and graded, and the result carries one ``page_scores``
     entry per landing. Without a persona nothing is measured at all.
+
+    A model that keeps issuing the same action, or keeps clicking without the
+    page changing, is stopped early and named in ``stuck``; the last step then
+    carries a ``stuck`` key of its own.
     """
     tools.navigate(url)
     board = PageScores(tools, persona) if persona else None
     if board is not None:
         board.record(0, "navigate")  # the entry page is a landing too
 
+    opening_refs = tools.snapshot(limit)
+    watcher = StuckWatcher(_page_key(tools.url, opening_refs))
     messages: list[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": (
             f"Task: {task}\n\nPage: {tools.url}\n\n"
-            f"Interactive elements:\n{render_refs(tools.snapshot(limit))}"
+            f"Interactive elements:\n{render_refs(opening_refs)}"
         )},
     ]
     steps: list[dict] = []
-    success, summary = False, ""
+    success, summary, stuck = False, "", None
 
     for step_no in range(1, max_steps + 1):
         reply = llm(messages, TOOL_SPECS)
@@ -413,8 +466,14 @@ def run_task(
             summary = str(args.get("summary") or "")
             break
 
+        stuck = watcher.observe(step_no, name, args,
+                                _page_key(tools.url, tools.snapshot(limit)))
+        if stuck is not None:
+            steps[-1]["stuck"] = stuck["reason"]
+            break
+
     return {"success": success, "summary": summary,
-            "final_url": tools.url, "steps": steps,
+            "final_url": tools.url, "steps": steps, "stuck": stuck,
             "page_scores": board.entries if board is not None else []}
 
 
