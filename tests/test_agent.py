@@ -131,6 +131,24 @@ class TestTools:
         assert tools.click("button:Create account#0").endswith("/signup")
         assert tools.page.get_by_role("alert").is_visible()
 
+    def test_a_snapshot_right_after_a_navigate_sees_the_late_nav(self, tools, site):
+        """The fixture fills its nav 500ms after load; the quiet window outlasts it."""
+        tools.navigate(site + "/")
+        refs = {r["ref"] for r in tools.snapshot()}
+        assert "link:Docs#0" in refs
+        assert "link:Pricing#0" in refs
+
+    def test_a_ref_that_comes_back_is_retried_once(self, tools, site):
+        """Detached for a moment, back before the retry — a re-render, not a loss."""
+        tools.navigate(site + "/")
+        tools.page.evaluate(
+            "const b = document.getElementById('accept-cookies');"
+            "const parent = b.parentNode; b.remove();"
+            "setTimeout(() => parent.appendChild(b), 150);"
+        )
+        assert tools.click("button:Accept#0").endswith("/")
+        assert tools.page.get_by_role("region", name="Cookie notice").count() == 0
+
     def test_a_missing_ref_names_the_ref_it_could_not_find(self, tools, site):
         tools.navigate(site + "/")
         with pytest.raises(RefNotFound, match="link:Pricing#9"):

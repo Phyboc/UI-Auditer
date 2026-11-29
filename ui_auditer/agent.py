@@ -192,9 +192,13 @@ def count_refs(page, limit: int = 60) -> tuple[int, int]:
 class BrowserTools:
     """What the agent may do, and nothing else."""
 
-    def __init__(self, session, *, settle_ms: int = 300, action_timeout: int = 5000):
+    def __init__(self, session, *, settle_ms: int = 300, nav_settle_ms: int = 700,
+                 action_timeout: int = 5000):
         self.session = session
         self.settle_ms = settle_ms
+        # A page that fills its nav from a timer after load is quiet at 300ms and
+        # noisy at 500ms. The quieter window is only paid once per navigation.
+        self.nav_settle_ms = nav_settle_ms
         self.action_timeout = action_timeout
         self.page = session.page(timeout=action_timeout)
 
@@ -203,20 +207,36 @@ class BrowserTools:
         return self.page.url
 
     def navigate(self, url: str) -> str:
-        # domcontentloaded + settle, never networkidle: a polling page would
-        # otherwise never finish navigating.
+        # domcontentloaded + a longer quiet window, never networkidle: a polling
+        # page would otherwise never finish navigating.
         self.page.goto(url, wait_until="domcontentloaded")
-        self._settle()
+        self._settle(quiet_ms=self.nav_settle_ms)
         return self.page.url
 
     def click(self, ref: str) -> str:
-        locator_for(self.page, Ref.parse(ref)).click(timeout=self.action_timeout)
+        self._resolve(ref).click(timeout=self.action_timeout)
         self._settle()
         return self.page.url
 
     def type(self, ref: str, text: str) -> str:
-        locator_for(self.page, Ref.parse(ref)).fill(text, timeout=self.action_timeout)
+        self._resolve(ref).fill(text, timeout=self.action_timeout)
         return self.page.url
+
+    def _resolve(self, ref: str):
+        """Resolve a ref, giving the page one chance to finish re-rendering.
+
+        A ref describes the page as it was when the model read the snapshot. If
+        the page has re-rendered since — a nav that fills itself in after load,
+        a list that swaps its rows — the name can be back a moment later. One
+        quiet window and one re-resolve turns that into a retry instead of a
+        failure; a ref that is really gone still raises ``RefNotFound``.
+        """
+        parsed = Ref.parse(ref)
+        try:
+            return locator_for(self.page, parsed)
+        except RefNotFound:
+            self._settle()
+            return locator_for(self.page, parsed)
 
     def snapshot(self, limit: int = 60) -> list[dict]:
         return snapshot(self.page, limit=limit)
