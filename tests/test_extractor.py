@@ -157,3 +157,10 @@ class TestSession:
         live.close()
         with pytest.raises(RuntimeError, match="not open"):
             live.measure(FIXTURE.as_uri())
+
+    def test_page_is_one_persistent_page_per_session(self, session):
+        """The agent needs state to survive between actions."""
+        first = session.page()
+        assert session.page() is first
+        first.set_content("<h1>kept</h1>")
+        assert "kept" in session.page().content()

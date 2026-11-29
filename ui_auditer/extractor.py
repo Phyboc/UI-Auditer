@@ -56,6 +56,10 @@ class Session:
         self.timeout = timeout
         self._pw = None
         self._browser = None
+        # One persistent context+page for the agent. Auditing never uses these:
+        # measure() makes its own context so injected CSS cannot leak.
+        self._context = None
+        self._page = None
  
     def open(self) -> "Session":
         """Start the driver and launch one browser. Safe to call twice."""
@@ -79,6 +83,22 @@ class Session:
             raise
         return self
  
+    def page(self, timeout: int | None = None):
+        """The agent's page: one context that survives clicks, typing and reloads.
+
+        Created on first use so auditing (which wants a fresh context per
+        measurement) never pays for it. A closed page is rebuilt rather than
+        handed back dead, so a caller cannot hold a stale handle across reloads.
+        """
+        if self._browser is None:
+            raise RuntimeError("Session is not open. Call open() first.")
+        if self._page is not None and not self._page.is_closed():
+            return self._page
+        self._context = self._browser.new_context()
+        self._page = self._context.new_page()
+        self._page.set_default_timeout(timeout or self.timeout)
+        return self._page
+
     def measure(self, url, timeout=None, inject_css=None) -> UIProperties:
         if self._browser is None:
             raise RuntimeError("Session is not open. Call open() first.")
@@ -103,6 +123,13 @@ class Session:
  
     def close(self) -> None:
         """Close the browser and stop the driver. Safe to call twice."""
+        context, self._context = self._context, None
+        self._page = None
+        try:
+            if context is not None:
+                context.close()
+        except Exception:  # noqa: BLE001 - page may already be gone
+            pass
         browser, self._browser = self._browser, None
         try:
             if browser is not None:
