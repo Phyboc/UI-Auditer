@@ -197,6 +197,17 @@ class TestLoop:
         assert "RefNotFound" in tool_messages[0]["content"]
         assert result["success"] is False
 
+    def test_a_run_without_a_persona_measures_nothing(self, tools, site, monkeypatch):
+        def boom():
+            raise AssertionError("measure must not be called without a persona")
+
+        monkeypatch.setattr(tools, "measure", boom)
+        result = run_task("nothing to do", site + "/", tools,
+                          llm=self._scripted([
+                              {"id": "1", "name": "finish", "arguments": {"success": True}},
+                          ]))
+        assert result["page_scores"] == []
+
     def test_the_step_budget_stops_a_looping_model(self, tools, site):
         def llm(messages, tool_specs):
             return {"content": "", "tool_calls": [
@@ -206,3 +217,75 @@ class TestLoop:
         result = run_task("never finishes", site + "/", tools, llm=llm, max_steps=3)
         assert len(result["steps"]) == 3
         assert result["success"] is False
+
+
+class TestPageScores:
+    """Week 2: the scorer judges every page the agent lands on."""
+
+    def _scripted(self, calls):
+        queue = list(calls)
+
+        def llm(messages, tool_specs):
+            return {"content": "", "tool_calls": [queue.pop(0)]}
+
+        return llm
+
+    def test_every_landing_is_graded(self, tools, site, elderly_persona):
+        script = [
+            {"id": "1", "name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"id": "2", "name": "click", "arguments": {"ref": "link:Get started#0"}},
+            {"id": "3", "name": "type", "arguments": {"ref": "textbox:Email#0", "text": "a@b.com"}},
+            {"id": "4", "name": "type", "arguments": {"ref": "textbox:Password#0", "text": "secret1"}},
+            {"id": "5", "name": "click", "arguments": {"ref": "button:Create account#0"}},
+            {"id": "6", "name": "finish", "arguments": {"success": True, "summary": "reached pricing"}},
+        ]
+        result = run_task("sign up and reach pricing", site + "/", tools,
+                          llm=self._scripted(script), persona=elderly_persona)
+
+        scores = result["page_scores"]
+        # Entry page, banner, signup, then the submit that reached pricing.
+        # Typing is not a landing, so steps 3 and 4 have no entry.
+        assert [entry["step"] for entry in scores] == [0, 1, 2, 5]
+        assert [entry["action"] for entry in scores] == [
+            "navigate", "click", "click", "click"
+        ]
+        assert [entry["url"].rsplit("/", 1)[-1] for entry in scores] == [
+            "", "", "signup", "pricing"
+        ]
+        assert all(entry["grade"] in "ABCDF" for entry in scores)
+        assert all(isinstance(entry["score"], int) for entry in scores)
+        assert all("breakdown" in entry and "dealbreakers" in entry
+                   for entry in scores)
+
+    def test_a_click_without_a_url_change_is_still_graded(self, tools, site, elderly_persona):
+        """Client-side validation never changes the URL, and is the whole point."""
+        script = [
+            {"id": "1", "name": "click", "arguments": {"ref": "button:Create account#0"}},
+            {"id": "2", "name": "finish", "arguments": {"success": False, "summary": "blocked"}},
+        ]
+        result = run_task("submit the empty form", site + "/signup", tools,
+                          llm=self._scripted(script), persona=elderly_persona)
+
+        assert [entry["step"] for entry in result["page_scores"]] == [0, 1]
+        assert result["page_scores"][-1]["url"].endswith("/signup")
+        assert result["page_scores"][-1]["grade"] in "ABCDF"
+
+    def test_a_failed_measurement_is_recorded_not_raised(self, tools, site,
+                                                         elderly_persona, monkeypatch):
+        def boom():
+            raise RuntimeError("page went away")
+
+        monkeypatch.setattr(tools, "measure", boom)
+        script = [
+            {"id": "1", "name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"id": "2", "name": "finish", "arguments": {"success": True, "summary": "ok"}},
+        ]
+        result = run_task("dismiss the banner", site + "/", tools,
+                          llm=self._scripted(script), persona=elderly_persona)
+
+        assert result["success"] is True
+        entries = result["page_scores"]
+        assert [entry["step"] for entry in entries] == [0, 1]
+        assert all("error" in entry for entry in entries)
+        assert "page went away" in entries[0]["error"]
+        assert "grade" not in entries[0]

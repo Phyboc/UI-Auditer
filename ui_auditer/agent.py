@@ -10,12 +10,13 @@ or a DOM id would be dangling, a role+name pair is not.
 Three layers, each usable on its own:
 
 * ``snapshot(page)``  -> ``[{ref, role, name}]``, visible and enabled only.
-* ``BrowserTools``    -> ``navigate`` / ``click`` / ``type`` / ``snapshot``.
+* ``BrowserTools``    -> ``navigate`` / ``click`` / ``type`` / ``snapshot`` / ``measure``.
 * ``run_task(...)``   -> a model picks tools until it calls ``finish``.
 
-Deliberately not here yet: stale-ref retry, budgets, allowlists, vision.
-Week 1 is the unguarded loop; weeks 3-4 add what the eval harness proves is
-needed.
+Week 1 is the unguarded loop. Week 2 grades every page the agent lands on, so
+``run_task`` can report a score per landing alongside the transcript. Still
+not here: stale-ref retry, budgets, allowlists, vision — weeks 3-4 add what
+the eval harness proves is needed.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from .advisor import call_llm_tools
+from .scorer import score
 
 if TYPE_CHECKING:  # typing only: the extractor must never depend on the agent
     from .extractor import UIProperties
@@ -236,6 +238,43 @@ def render_refs(refs: list[dict]) -> str:
     return "\n".join(ref["ref"] for ref in refs) or "(no interactive elements)"
 
 
+# Actions that land somewhere. A click counts even when the URL does not
+# change: client-side validation and modals are the states a report needs.
+SCORED_ACTIONS = frozenset({"navigate", "click"})
+
+
+class PageScores:
+    """A grade for every page the agent has landed on.
+
+    ``step`` 0 is the entry page, measured before the first tool call. A
+    measurement that fails is recorded as an ``error`` on that entry instead of
+    ending the run: a gap in the report beats no report.
+    """
+
+    def __init__(self, tools: BrowserTools, persona: dict):
+        self.tools = tools
+        self.persona = persona
+        self.entries: list[dict] = []
+
+    def record(self, step: int, action: str) -> dict:
+        entry: dict = {"step": step, "action": action, "url": self.tools.url}
+        try:
+            props = self.tools.measure()
+        except Exception as exc:  # noqa: BLE001 - see class docstring
+            entry["error"] = f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
+        else:
+            result = score(props, self.persona)
+            entry.update({
+                "url": props.url,  # the landing page, not the one requested
+                "score": result["overall_score"],
+                "grade": result["grade"],
+                "breakdown": result["breakdown"],
+                "dealbreakers": result["dealbreakers_triggered"],
+            })
+        self.entries.append(entry)
+        return entry
+
+
 SYSTEM_PROMPT = """You operate a real browser to complete a task one action at a time.
 
 Refs look like role:name#nth and only exist if a snapshot listed them; never invent one.
@@ -288,13 +327,22 @@ def run_task(
     max_steps: int = 12,
     limit: int = 60,
     on_step=None,
+    persona: dict | None = None,
 ) -> dict:
     """Let a model drive ``tools`` until it calls finish, or the budget runs out.
 
     ``llm(messages, tool_specs)`` returns ``{content, tool_calls}``, so the loop
     is testable with a scripted fake and no network.
+
+    With ``persona``, the entry page and every navigation or click after it are
+    measured in place and graded, and the result carries one ``page_scores``
+    entry per landing. Without a persona nothing is measured at all.
     """
     tools.navigate(url)
+    board = PageScores(tools, persona) if persona else None
+    if board is not None:
+        board.record(0, "navigate")  # the entry page is a landing too
+
     messages: list[dict] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": (
@@ -332,6 +380,8 @@ def run_task(
                       "arguments": args, "result": observation.splitlines()[0]})
         if on_step is not None:
             on_step(steps[-1])
+        if board is not None and name in SCORED_ACTIONS:
+            board.record(step_no, name)
 
         messages.append({"role": "tool", "tool_call_id": call["id"], "content": observation})
         for extra in calls[1:]:  # answer every call or the next request is malformed
@@ -344,7 +394,8 @@ def run_task(
             break
 
     return {"success": success, "summary": summary,
-            "final_url": tools.url, "steps": steps}
+            "final_url": tools.url, "steps": steps,
+            "page_scores": board.entries if board is not None else []}
 
 
 def _execute(tools: BrowserTools, name: str, args: dict, limit: int) -> str:
