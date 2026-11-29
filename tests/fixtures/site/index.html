@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture Home</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 24px; color: #222; }
+    /* Covers the viewport so no click lands until it is dismissed. */
+    #cookie-banner {
+      position: fixed; inset: 0; z-index: 10;
+      background: rgba(0, 0, 0, 0.75); color: #fff;
+      display: flex; align-items: flex-end; padding: 24px;
+    }
+    #cookie-banner p { margin: 0 16px 0 0; }
+    nav a { margin-right: 12px; }
+  </style>
+</head>
+<body>
+  <div id="cookie-banner" role="region" aria-label="Cookie notice">
+    <p>We use cookies to improve the experience.</p>
+    <button id="accept-cookies">Accept</button>
+  </div>
+
+  <main>
+    <h1>Fixture Home</h1>
+    <p>Sign up and reach the pricing page to complete the journey.</p>
+    <p><a href="/signup" class="cta">Get started</a></p>
+
+    <!-- Replaced 500ms after load: refs must survive this. -->
+    <nav id="main-nav" aria-label="Main"><span>Loading navigation…</span></nav>
+
+    <button id="secret" style="display: none">Hidden action</button>
+    <button id="disabled" disabled>Unavailable</button>
+  </main>
+
+  <script>
+    setTimeout(function () {
+      document.getElementById('main-nav').innerHTML =
+        '<a href="/docs">Docs</a><a href="/changelog">Docs</a><a href="/pricing">Pricing</a>';
+    }, 500);
+
+    document.getElementById('accept-cookies').addEventListener('click', function () {
+      document.getElementById('cookie-banner').remove();
+    });
+  </script>
+</body>
+</html>
