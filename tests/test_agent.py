@@ -136,6 +136,20 @@ class TestTools:
         with pytest.raises(RefNotFound, match="link:Pricing#9"):
             tools.click("link:Pricing#9")
 
+    def test_measure_reads_the_page_without_moving_it(self, tools, site):
+        assert tools.navigate(site + "/signup").endswith("/signup")
+        props = tools.measure()
+        assert props.url.endswith("/signup")
+        assert props.title == "Fixture Sign Up"
+        assert props.contrast_ratios
+        assert tools.url.endswith("/signup")  # no navigation, no second render
+
+    def test_measure_leaves_the_page_and_refs_usable(self, tools, site):
+        tools.navigate(site + "/signup")
+        tools.measure()
+        tools.type("textbox:Email#0", "still@here.com")  # refs still resolve
+        assert tools.page.input_value("#email") == "still@here.com"
+
 
 class TestLoop:
     def _scripted(self, calls):

@@ -23,8 +23,12 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .advisor import call_llm_tools
+
+if TYPE_CHECKING:  # typing only: the extractor must never depend on the agent
+    from .extractor import UIProperties
 
 # Roles the agent can act on. Everything else in the aria tree (headings,
 # paragraphs, text) is context, and context is what the token budget cannot
@@ -214,6 +218,15 @@ class BrowserTools:
 
     def snapshot(self, limit: int = 60) -> list[dict]:
         return snapshot(self.page, limit=limit)
+
+    def measure(self) -> UIProperties:
+        """Score the page the agent is standing on, without navigating away.
+
+        The session's live-page path is used rather than a fresh render, so the
+        cookies, redirects and form state the journey has earned are all still
+        in force when the measurement is taken.
+        """
+        return self.session.measure_current_page()
 
     def _settle(self, quiet_ms: int | None = None, max_ms: int = 3000) -> None:
         self.page.evaluate(_SETTLE_JS, [quiet_ms or self.settle_ms, max_ms])
