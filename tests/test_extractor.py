@@ -5,11 +5,13 @@ it skips (rather than fails) on a machine that has not run
 ``playwright install``, so the suite stays usable before setup is finished.
 """
 
+import threading
 from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
+from tests.fixtures.site.server import make_server
 from ui_auditer.extractor import Session, UIProperties, extract
 
 FIXTURE = Path(__file__).parent / "fixtures" / "audit_page.html"
@@ -164,3 +166,46 @@ class TestSession:
         assert session.page() is first
         first.set_content("<h1>kept</h1>")
         assert "kept" in session.page().content()
+
+
+@pytest.fixture(scope="module")
+def site():
+    """The fixture origin, for tests that need cookies and redirects."""
+    server = make_server()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.base_url
+    server.shutdown()
+    server.server_close()
+
+
+class TestMeasureCurrentPage:
+    """The live-page path: score where the agent is, not a fresh render."""
+
+    def test_reads_the_page_it_is_already_on(self, session, site):
+        session.page().goto(site + "/signup", wait_until="domcontentloaded")
+        props = session.measure_current_page()
+        assert props.url == site + "/signup"
+        assert props.title == "Fixture Sign Up"
+        assert props.contrast_ratios  # the contrast pipeline still ran
+        assert props.buttons_count >= 1
+
+    def test_keeps_the_cookies_the_journey_earned(self, session, site):
+        """A fresh context would be redirected straight back to /signup."""
+        page = session.page()
+        page.goto(site + "/signup", wait_until="domcontentloaded")
+        page.fill("#email", "visitor@example.com")
+        page.fill("#password", "secret123")
+        page.click("button[type=submit]")
+        page.wait_for_url("**/pricing")
+
+        props = session.measure_current_page()
+        assert props.url == site + "/pricing"
+        assert session.page() is page  # same context throughout
+
+    def test_leaves_the_page_usable(self, session, site):
+        page = session.page()
+        page.goto(site + "/signup", wait_until="domcontentloaded")
+        session.measure_current_page()
+        assert not page.is_closed()
+        page.fill("#email", "still@here.com")
+        assert page.input_value("#email") == "still@here.com"

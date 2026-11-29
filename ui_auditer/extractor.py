@@ -51,6 +51,20 @@ class UIProperties:
     # so crawling reuses the render the audit already paid for.
     same_origin_links: list[str] = field(default_factory=list)
 
+def _properties_from(features: dict, url: str, title: str) -> UIProperties:
+    """Turn a raw ``_MEASURE_JS`` payload into ``UIProperties``.
+
+    Shared by the audit path (fresh context) and the live-page path (agent
+    session), so contrast handling and field defaults cannot drift apart
+    between the two.
+    """
+    pairs = features.pop("contrast_pairs", [])
+    samples = contrast_samples_from_pairs(pairs)
+    features["contrast_samples"] = samples
+    features["contrast_ratios"] = [s["ratio"] for s in samples]
+    return UIProperties(url=url, title=title, **features)
+
+
 class Session:
     def __init__(self, timeout: int = 15000):
         self.timeout = timeout
@@ -115,11 +129,19 @@ class Session:
             features = page.evaluate(measure_js())
         finally:
             ctx.close()
-        pairs = features.pop("contrast_pairs", [])
-        samples = contrast_samples_from_pairs(pairs)
-        features["contrast_samples"] = samples
-        features["contrast_ratios"] = [s["ratio"] for s in samples]
-        return UIProperties(url=url, title=title, **features)
+        return _properties_from(features, url, title)
+
+    def measure_current_page(self) -> UIProperties:
+        """Measure the page the agent is already on, without navigating.
+
+        ``measure()`` opens a throwaway context and waits for ``networkidle``;
+        an agent mid-journey needs the opposite — the cookies, redirects and
+        form state it has earned, read where it left them. ``_MEASURE_JS``
+        only reads computed styles and geometry (it never scrolls), so the
+        page is left exactly as the agent had it.
+        """
+        page = self.page()
+        return _properties_from(page.evaluate(measure_js()), page.url, page.title())
  
     def close(self) -> None:
         """Close the browser and stop the driver. Safe to call twice."""
