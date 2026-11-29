@@ -1,0 +1,355 @@
+"""agent.py
+--------
+Drive a real browser by *ref* instead of by selector.
+
+The unit of address is ``role:name#nth`` — a snapshot of Playwright's own
+accessibility tree, re-resolved against the live page at action time. That is
+what makes the agent survive a nav that re-renders after load: a CSS selector
+or a DOM id would be dangling, a role+name pair is not.
+
+Three layers, each usable on its own:
+
+* ``snapshot(page)``  -> ``[{ref, role, name}]``, visible and enabled only.
+* ``BrowserTools``    -> ``navigate`` / ``click`` / ``type`` / ``snapshot``.
+* ``run_task(...)``   -> a model picks tools until it calls ``finish``.
+
+Deliberately not here yet: stale-ref retry, budgets, allowlists, vision.
+Week 1 is the unguarded loop; weeks 3-4 add what the eval harness proves is
+needed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+
+from .advisor import call_llm_tools
+
+# Roles the agent can act on. Everything else in the aria tree (headings,
+# paragraphs, text) is context, and context is what the token budget cannot
+# afford to dump in full.
+INTERACTIVE_ROLES = frozenset({
+    "button", "checkbox", "combobox", "link", "listbox", "menuitem",
+    "menuitemcheckbox", "menuitemradio", "option", "radio", "searchbox",
+    "slider", "spinbutton", "switch", "tab", "textbox", "treeitem",
+})
+
+# aria_snapshot() is a YAML-ish tree nested by DOM structure, so an element can
+# sit at any depth:
+#   - region "Cookie notice":
+#     - button "Accept"
+#   - link "Docs":
+#     - /url: /docs
+#   - button "Unavailable" [disabled]
+_ENTRY = re.compile(
+    r'^\s*- (?P<role>[A-Za-z][\w-]*)'
+    r'(?: "(?P<name>(?:\\.|[^"\\])*)")?'
+    r'(?: \[(?P<flags>[^\]]*)\])?'
+    r'(?::|$)'
+)
+
+# Reports quiet when the DOM has not mutated for `quiet` ms, and always
+# resolves by `maxMs` so a ticking clock cannot hang the loop.
+_SETTLE_JS = """
+([quiet, maxMs]) => new Promise((resolve) => {
+  const deadline = performance.now() + maxMs;
+  let timer = null;
+  let interval = null;
+  const finish = () => {
+    if (timer) clearTimeout(timer);
+    if (interval) clearInterval(interval);
+    observer.disconnect();
+    resolve(true);
+  };
+  const reset = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(finish, quiet);
+  };
+  const observer = new MutationObserver(reset);
+  observer.observe(document.documentElement, {
+    childList: true, subtree: true, attributes: true, characterData: true,
+  });
+  interval = setInterval(() => { if (performance.now() > deadline) finish(); }, 150);
+  reset();
+})
+"""
+
+
+class RefNotFound(RuntimeError):
+    """A snapshot ref no longer resolves — the page changed under the agent."""
+
+
+@dataclass(frozen=True)
+class Ref:
+    role: str
+    name: str
+    nth: int = 0
+
+    @property
+    def key(self) -> str:
+        return f"{self.role}:{self.name}#{self.nth}"
+
+    def as_dict(self) -> dict:
+        return {"ref": self.key, "role": self.role, "name": self.name}
+
+    @classmethod
+    def parse(cls, key: str) -> "Ref":
+        role, _, rest = key.partition(":")
+        name, _, nth = rest.rpartition("#")
+        if not role or not name or not nth.isdigit():
+            raise ValueError(f"Ref {key!r} is not in 'role:name#nth' form")
+        return cls(role=role, name=name.replace('\\"', '"'), nth=int(nth))
+
+
+def _parse_tree(tree: str) -> list[Ref]:
+    """Turn an aria_snapshot() document into refs, in DOM order.
+
+    Depth is ignored: elements nest inside their landmarks (a button lives
+    under ``region``), so a column check would lose almost everything.
+    Properties like ``/url`` and ``/placeholder`` fail the role pattern and
+    fall out on their own.
+    """
+    seen: dict[tuple[str, str], int] = {}
+    refs: list[Ref] = []
+    for line in tree.splitlines():
+        match = _ENTRY.match(line)
+        if not match:
+            continue
+        role = match.group("role")
+        raw_name, flags = match.group("name"), match.group("flags") or ""
+        if role not in INTERACTIVE_ROLES or not raw_name:
+            continue
+        if "disabled" in flags.split():
+            continue
+        name = raw_name.replace('\\"', '"')
+        nth = seen.get((role, name), 0)
+        seen[(role, name)] = nth + 1
+        refs.append(Ref(role=role, name=name, nth=nth))
+    return refs
+
+
+def locator_for(page, ref: Ref):
+    """Resolve a ref against the live page, or raise RefNotFound."""
+    group = (
+        page.get_by_role(ref.role, name=ref.name, exact=True)
+        if ref.name
+        else page.get_by_role(ref.role)
+    )
+    if group.count() <= ref.nth:
+        raise RefNotFound(
+            f"{ref.key} does not resolve: the page has {group.count()} "
+            f"{ref.role!r} element(s) named {ref.name!r}"
+        )
+    return group.nth(ref.nth)
+
+
+def snapshot(page, limit: int = 60) -> list[dict]:
+    """Visible, enabled, actionable elements as ``{ref, role, name}``.
+
+    Elements below the fold are kept — Playwright scrolls them into view — but
+    they are listed last, so the cap drops the least reachable ones instead of
+    hiding them entirely.
+    """
+    viewport_height = (page.viewport_size or {}).get("height", 0)
+    ranked: list[tuple[bool, Ref]] = []
+    for ref in _parse_tree(page.locator("body").aria_snapshot()):
+        try:
+            box = locator_for(page, ref).bounding_box()
+        except Exception:  # noqa: BLE001 - a ref that will not resolve is not actionable
+            continue
+        if box is None:  # display:none, zero-size, aria-hidden
+            continue
+        ranked.append((box["y"] >= viewport_height, ref))
+    ranked.sort(key=lambda pair: pair[0])  # stable: keeps DOM order inside each group
+    return [ref.as_dict() for _, ref in ranked[:limit]]
+
+
+def count_refs(page, limit: int = 60) -> tuple[int, int]:
+    """(interactive entries in the tree, refs a snapshot keeps) — the week-1 number.
+
+    The gap is what filtering removes: disabled controls and anything past the
+    cap. Playwright's aria tree has already dropped display:none up front, so
+    those never reach this count.
+    """
+    tree = page.locator("body").aria_snapshot()
+    candidates = sum(
+        1
+        for line in tree.splitlines()
+        if (match := _ENTRY.match(line))
+        and match.group("role") in INTERACTIVE_ROLES
+        and match.group("name")
+    )
+    return candidates, len(snapshot(page, limit=limit))
+
+
+class BrowserTools:
+    """What the agent may do, and nothing else."""
+
+    def __init__(self, session, *, settle_ms: int = 300, action_timeout: int = 5000):
+        self.session = session
+        self.settle_ms = settle_ms
+        self.action_timeout = action_timeout
+        self.page = session.page(timeout=action_timeout)
+
+    @property
+    def url(self) -> str:
+        return self.page.url
+
+    def navigate(self, url: str) -> str:
+        # domcontentloaded + settle, never networkidle: a polling page would
+        # otherwise never finish navigating.
+        self.page.goto(url, wait_until="domcontentloaded")
+        self._settle()
+        return self.page.url
+
+    def click(self, ref: str) -> str:
+        locator_for(self.page, Ref.parse(ref)).click(timeout=self.action_timeout)
+        self._settle()
+        return self.page.url
+
+    def type(self, ref: str, text: str) -> str:
+        locator_for(self.page, Ref.parse(ref)).fill(text, timeout=self.action_timeout)
+        return self.page.url
+
+    def snapshot(self, limit: int = 60) -> list[dict]:
+        return snapshot(self.page, limit=limit)
+
+    def _settle(self, quiet_ms: int | None = None, max_ms: int = 3000) -> None:
+        self.page.evaluate(_SETTLE_JS, [quiet_ms or self.settle_ms, max_ms])
+
+
+def render_refs(refs: list[dict]) -> str:
+    return "\n".join(ref["ref"] for ref in refs) or "(no interactive elements)"
+
+
+SYSTEM_PROMPT = """You operate a real browser to complete a task one action at a time.
+
+Refs look like role:name#nth and only exist if a snapshot listed them; never invent one.
+Call exactly one tool per turn. After each action you get the resulting URL and a fresh ref
+list. When the task is done, or is impossible with the elements available, call finish.
+Do not repeat an action that produced no change."""
+
+TOOL_SPECS = [
+    {"type": "function", "function": {
+        "name": "snapshot",
+        "description": "List the interactive elements on the current page as refs.",
+        "parameters": {"type": "object", "properties": {
+            "limit": {"type": "integer", "description": "Max refs to return."}}},
+    }},
+    {"type": "function", "function": {
+        "name": "click",
+        "description": "Click the element a ref points at, then wait for the page to settle.",
+        "parameters": {"type": "object", "properties": {
+            "ref": {"type": "string"}}, "required": ["ref"]},
+    }},
+    {"type": "function", "function": {
+        "name": "type",
+        "description": "Replace the text of a text field.",
+        "parameters": {"type": "object", "properties": {
+            "ref": {"type": "string"}, "text": {"type": "string"}},
+            "required": ["ref", "text"]},
+    }},
+    {"type": "function", "function": {
+        "name": "navigate",
+        "description": "Load a URL in the same tab.",
+        "parameters": {"type": "object", "properties": {
+            "url": {"type": "string"}}, "required": ["url"]},
+    }},
+    {"type": "function", "function": {
+        "name": "finish",
+        "description": "Stop. Call this when the task is complete or cannot be done.",
+        "parameters": {"type": "object", "properties": {
+            "success": {"type": "boolean"},
+            "summary": {"type": "string"}}, "required": ["success"]},
+    }},
+]
+
+
+def run_task(
+    task: str,
+    url: str,
+    tools: BrowserTools,
+    *,
+    llm=call_llm_tools,
+    max_steps: int = 12,
+    limit: int = 60,
+    on_step=None,
+) -> dict:
+    """Let a model drive ``tools`` until it calls finish, or the budget runs out.
+
+    ``llm(messages, tool_specs)`` returns ``{content, tool_calls}``, so the loop
+    is testable with a scripted fake and no network.
+    """
+    tools.navigate(url)
+    messages: list[dict] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": (
+            f"Task: {task}\n\nPage: {tools.url}\n\n"
+            f"Interactive elements:\n{render_refs(tools.snapshot(limit))}"
+        )},
+    ]
+    steps: list[dict] = []
+    success, summary = False, ""
+
+    for step_no in range(1, max_steps + 1):
+        reply = llm(messages, TOOL_SPECS)
+        calls = reply.get("tool_calls") or []
+
+        messages.append({
+            "role": "assistant",
+            "content": reply.get("content") or None,
+            "tool_calls": [
+                {"id": call["id"], "type": "function", "function": {
+                    "name": call["name"],
+                    "arguments": json.dumps(call.get("arguments") or {}),
+                }}
+                for call in calls
+            ],
+        })
+
+        if not calls:
+            steps.append({"step": step_no, "action": "none", "result": "model stopped calling tools"})
+            break
+
+        call = calls[0]  # one action per step keeps the transcript readable
+        name, args = call["name"], call.get("arguments") or {}
+        observation = _execute(tools, name, args, limit)
+        steps.append({"step": step_no, "action": name,
+                      "arguments": args, "result": observation.splitlines()[0]})
+        if on_step is not None:
+            on_step(steps[-1])
+
+        messages.append({"role": "tool", "tool_call_id": call["id"], "content": observation})
+        for extra in calls[1:]:  # answer every call or the next request is malformed
+            messages.append({"role": "tool", "tool_call_id": extra["id"],
+                             "content": "skipped: one action per step"})
+
+        if name == "finish":
+            success = bool(args.get("success"))
+            summary = str(args.get("summary") or "")
+            break
+
+    return {"success": success, "summary": summary,
+            "final_url": tools.url, "steps": steps}
+
+
+def _execute(tools: BrowserTools, name: str, args: dict, limit: int) -> str:
+    """Run one tool call and describe what happened, including failures."""
+    try:
+        if name == "snapshot":
+            return render_refs(tools.snapshot(int(args.get("limit") or limit)))
+        if name == "finish":
+            return "finished"
+        if name == "click":
+            landed = tools.click(args["ref"])
+            return f"clicked {args['ref']} -> {landed}\n\n{render_refs(tools.snapshot(limit))}"
+        if name == "type":
+            landed = tools.type(args["ref"], str(args.get("text") or ""))
+            return f"typed into {args['ref']} -> {landed}\n\n{render_refs(tools.snapshot(limit))}"
+        if name == "navigate":
+            landed = tools.navigate(args["url"])
+            return f"navigated -> {landed}\n\n{render_refs(tools.snapshot(limit))}"
+        return f"unknown tool {name!r}; use one of the listed tools"
+    except Exception as exc:  # noqa: BLE001 - the model needs the error, not a traceback
+        return f"error: {type(exc).__name__}: {str(exc).splitlines()[0][:200]}"

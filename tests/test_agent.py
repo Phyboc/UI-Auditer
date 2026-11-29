@@ -1,0 +1,194 @@
+"""Tests for ui_auditer.agent — refs, snapshot, the tools and the loop.
+
+These need a real browser *and* a real HTTP origin: the fixture site sets a
+cookie on signup and gates /pricing on it, none of which works under file://.
+Chromium missing means skip, not fail, as in test_integration.
+"""
+
+import threading
+
+import pytest
+
+pytest.importorskip("playwright", reason="Playwright is not installed")
+
+from ui_auditer.agent import (  # noqa: E402
+    BrowserTools,
+    Ref,
+    RefNotFound,
+    run_task,
+)
+from ui_auditer.extractor import Session  # noqa: E402
+from tests.fixtures.site.server import make_server  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def site():
+    server = make_server()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server.base_url
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def tools(site):
+    session = Session(timeout=20000)
+    try:
+        session.open()
+    except RuntimeError as exc:
+        pytest.skip(str(exc))
+    try:
+        yield BrowserTools(session)
+    finally:
+        session.close()
+
+
+class TestRefParsing:
+    def test_round_trip(self):
+        assert Ref.parse("link:Get started#2") == Ref("link", "Get started", 2)
+
+    def test_a_name_with_a_colon_keeps_its_colon(self):
+        assert Ref.parse("link:Docs: guide#0").name == "Docs: guide"
+
+    def test_malformed_ref_says_so(self):
+        with pytest.raises(ValueError, match="role:name#nth"):
+            Ref.parse("Get started")
+
+
+class TestSnapshot:
+    def test_lists_interactive_elements_by_role_and_name(self, tools, site):
+        tools.navigate(site + "/")
+        refs = {r["ref"] for r in tools.snapshot()}
+        assert "button:Accept#0" in refs
+        assert "link:Get started#0" in refs
+        assert all("#" in ref for ref in refs)
+
+    def test_hidden_and_disabled_controls_are_dropped(self, tools, site):
+        tools.navigate(site + "/")
+        refs = {r["ref"] for r in tools.snapshot()}
+        assert "button:Hidden action#0" not in refs
+        assert "button:Unavailable#0" not in refs
+
+    def test_duplicate_names_get_distinct_nth(self, tools, site):
+        tools.navigate(site + "/")
+        tools.page.wait_for_timeout(600)  # the nav renders 500ms after load
+        refs = [r["ref"] for r in tools.snapshot()]
+        assert "link:Docs#0" in refs
+        assert "link:Docs#1" in refs
+
+    def test_limit_caps_the_list(self, tools, site):
+        tools.navigate(site + "/")
+        assert len(tools.snapshot(limit=2)) == 2
+
+    def test_a_ref_survives_a_nav_re_render(self, tools, site):
+        """The whole point of role/name refs: resolved at action time, not bound."""
+        tools.navigate(site + "/")
+        tools.click("button:Accept#0")  # the banner would otherwise eat the click
+        # Sign in first: /pricing is gated, so a signed-out click proves nothing.
+        tools.click("link:Get started#0")
+        tools.type("textbox:Email#0", "a@b.com")
+        tools.type("textbox:Password#0", "secret1")
+        tools.click("button:Create account#0")
+
+        tools.navigate(site + "/")
+        tools.click("button:Accept#0")  # the banner comes back with the page
+        tools.page.wait_for_timeout(600)
+        tools.page.evaluate(
+            "document.getElementById('main-nav').innerHTML ="
+            " '<a href=\"/docs\">Docs</a><a href=\"/changelog\">Docs</a>"
+            "<a href=\"/pricing\">Pricing</a>';"
+        )
+        assert tools.click("link:Pricing#0").endswith("/pricing")
+
+
+class TestTools:
+    def test_click_dismisses_the_cookie_banner(self, tools, site):
+        tools.navigate(site + "/")
+        tools.click("button:Accept#0")
+        assert tools.page.get_by_role("region", name="Cookie notice").count() == 0
+
+    def test_the_banner_blocks_clicks_until_it_is_dismissed(self, tools, site):
+        tools.navigate(site + "/")
+        with pytest.raises(Exception):
+            tools.click("link:Get started#0")
+        assert tools.url.endswith("/")
+
+    def test_pricing_is_gated_without_a_session(self, tools, site):
+        assert tools.navigate(site + "/pricing").endswith("/signup")
+
+    def test_signup_reaches_pricing(self, tools, site):
+        tools.navigate(site + "/")
+        tools.click("button:Accept#0")
+        tools.click("link:Get started#0")
+        tools.type("textbox:Email#0", "agent@example.com")
+        tools.type("textbox:Password#0", "secret1")
+        assert tools.click("button:Create account#0").endswith("/pricing")
+
+    def test_client_side_validation_keeps_us_on_signup(self, tools, site):
+        tools.navigate(site + "/signup")
+        tools.type("textbox:Email#0", "not-an-email")
+        tools.type("textbox:Password#0", "secret1")
+        assert tools.click("button:Create account#0").endswith("/signup")
+        assert tools.page.get_by_role("alert").is_visible()
+
+    def test_a_missing_ref_names_the_ref_it_could_not_find(self, tools, site):
+        tools.navigate(site + "/")
+        with pytest.raises(RefNotFound, match="link:Pricing#9"):
+            tools.click("link:Pricing#9")
+
+
+class TestLoop:
+    def _scripted(self, calls):
+        queue = list(calls)
+
+        def llm(messages, tool_specs):
+            if not queue:
+                return {"content": "nothing left to do", "tool_calls": []}
+            return {"content": "", "tool_calls": [queue.pop(0)]}
+
+        return llm
+
+    def test_loop_completes_signup_to_pricing(self, tools, site):
+        script = [
+            {"id": "1", "name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"id": "2", "name": "click", "arguments": {"ref": "link:Get started#0"}},
+            {"id": "3", "name": "type", "arguments": {"ref": "textbox:Email#0", "text": "a@b.com"}},
+            {"id": "4", "name": "type", "arguments": {"ref": "textbox:Password#0", "text": "secret1"}},
+            {"id": "5", "name": "click", "arguments": {"ref": "button:Create account#0"}},
+            {"id": "6", "name": "finish", "arguments": {"success": True, "summary": "reached pricing"}},
+        ]
+        result = run_task("sign up and reach pricing", site + "/", tools,
+                          llm=self._scripted(script))
+
+        assert result["success"] is True
+        assert result["final_url"].endswith("/pricing")
+        assert [step["action"] for step in result["steps"]] == [
+            "click", "click", "type", "type", "click", "finish"
+        ]
+        assert result["summary"] == "reached pricing"
+
+    def test_a_bad_ref_is_reported_back_to_the_model(self, tools, site):
+        queue = [
+            {"id": "1", "name": "click", "arguments": {"ref": "button:Ghost#0"}},
+            {"id": "2", "name": "finish", "arguments": {"success": False, "summary": "blocked"}},
+        ]
+        transcripts = []
+
+        def llm(messages, tool_specs):
+            transcripts.append(list(messages))
+            return {"content": "", "tool_calls": [queue.pop(0)]}
+
+        result = run_task("click the ghost", site + "/", tools, llm=llm)
+        tool_messages = [m for m in transcripts[-1] if m["role"] == "tool"]
+        assert "RefNotFound" in tool_messages[0]["content"]
+        assert result["success"] is False
+
+    def test_the_step_budget_stops_a_looping_model(self, tools, site):
+        def llm(messages, tool_specs):
+            return {"content": "", "tool_calls": [
+                {"id": "same", "name": "snapshot", "arguments": {}}
+            ]}
+
+        result = run_task("never finishes", site + "/", tools, llm=llm, max_steps=3)
+        assert len(result["steps"]) == 3
+        assert result["success"] is False

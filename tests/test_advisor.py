@@ -1,8 +1,64 @@
 """Tests for ui_auditer.advisor — LLM response parsing and fallback suggestions."""
 
 import pytest
-from ui_auditer.advisor import _parse_json, _build_fallback_suggestions
+from ui_auditer.advisor import _parse_json, _build_fallback_suggestions, call_llm_tools
+from ui_auditer.agent import TOOL_SPECS
 from ui_auditer.extractor import UIProperties
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._payload
+
+
+class TestCallLlmTools:
+    def test_sends_the_tools_and_normalises_the_reply(self, monkeypatch):
+        monkeypatch.setenv("LLM_API_KEY", "test-key")
+        captured = {}
+
+        def fake_post(url, **kwargs):
+            captured.update(kwargs)
+            return _FakeResponse({"choices": [{"message": {
+                "content": None,
+                "tool_calls": [{
+                    "id": "call_1",
+                    "function": {"name": "click",
+                                 "arguments": '{"ref": "button:Accept#0"}'},
+                }],
+            }}]})
+
+        monkeypatch.setattr("ui_auditer.advisor.requests.post", fake_post)
+        reply = call_llm_tools("dismiss the banner", TOOL_SPECS)
+
+        assert captured["json"]["tools"] == TOOL_SPECS
+        assert captured["json"]["tool_choice"] == "auto"
+        assert captured["json"]["messages"] == [
+            {"role": "user", "content": "dismiss the banner"}
+        ]
+        assert reply["content"] == ""
+        assert reply["tool_calls"][0]["name"] == "click"
+        assert reply["tool_calls"][0]["arguments"] == {"ref": "button:Accept#0"}
+
+    def test_unparsable_arguments_become_an_empty_dict(self, monkeypatch):
+        monkeypatch.setenv("LLM_API_KEY", "test-key")
+        payload = {"choices": [{"message": {"tool_calls": [{
+            "function": {"name": "snapshot", "arguments": "not json"},
+        }]}}]}
+        monkeypatch.setattr("ui_auditer.advisor.requests.post",
+                            lambda *a, **k: _FakeResponse(payload))
+
+        assert call_llm_tools([], TOOL_SPECS)["tool_calls"][0]["arguments"] == {}
+
+    def test_a_missing_key_is_a_clear_error(self, monkeypatch):
+        monkeypatch.delenv("LLM_API_KEY", raising=False)
+        with pytest.raises(ValueError, match="LLM_API_KEY"):
+            call_llm_tools("x", TOOL_SPECS)
 
 
 class TestParseJson:
