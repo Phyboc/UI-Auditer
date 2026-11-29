@@ -278,6 +278,79 @@ def print_crawl_table(pages: list[dict]) -> None:
     console.print(t)
 
 
+def print_run_report(result: dict) -> None:
+    """How the agent's run went: the verdict, each landing graded, each step.
+
+    ``result`` is ``run_task``'s return value, so the stuck verdict, the
+    ``page_scores`` from measuring in place, and the transcript all come from
+    one record.
+    """
+    console.print()
+    console.rule("[bold]UI-Auditer agent[/bold]")
+
+    stuck = result.get("stuck")
+    steps = result.get("steps") or []
+    verdict = Text()
+    if stuck:
+        verdict.append("⚠ stuck  ", style="bold red")
+        verdict.append(f"{stuck['reason']} at step {stuck['step']}: "
+                       f"{stuck.get('detail', '')}\n", style="red")
+    elif result.get("success"):
+        verdict.append("✓ completed  ", style="bold green")
+        verdict.append(f"{result.get('summary') or 'no summary'}\n", style="green")
+    else:
+        verdict.append("✗ did not finish  ", style="bold red")
+        verdict.append(f"{result.get('summary') or 'the model stopped calling tools'}\n",
+                       style="red")
+    verdict.append(f"  final url: {result.get('final_url') or '—'}\n", style="dim")
+    verdict.append(f"  steps taken: {len(steps)}", style="dim")
+    console.print(Panel(verdict, title="[bold]Run[/bold]",
+                        border_style="cyan", expand=True))
+
+    scores = result.get("page_scores") or []
+    if scores:
+        t = Table(title="[bold]Landings[/bold]", box=box.ROUNDED, expand=True)
+        t.add_column("Step", justify="right", min_width=4)
+        t.add_column("Action", style="dim", min_width=8)
+        t.add_column("URL", style="cyan")
+        t.add_column("Score", justify="right", min_width=5)
+        t.add_column("Grade", justify="center", min_width=5)
+        t.add_column("Flags", justify="right", min_width=5)
+        for entry in scores:
+            if "error" in entry:
+                t.add_row(str(entry["step"]), entry["action"], entry["url"],
+                          "[red]error[/red]", "—", "—")
+                continue
+            t.add_row(
+                str(entry["step"]), entry["action"], entry["url"],
+                str(entry["score"]),
+                f"[{_grade_style(entry['grade'])}]{entry['grade']}"
+                f"[/{_grade_style(entry['grade'])}]",
+                str(len(entry.get("dealbreakers") or [])),
+            )
+        graded = [entry["score"] for entry in scores if "score" in entry]
+        if graded:
+            t.add_section()
+            t.add_row("[bold]Worst[/bold]", "", "", f"[bold]{min(graded)}[/bold]", "", "")
+        console.print(t)
+
+    if steps:
+        t = Table(title="[bold]Steps[/bold]", box=box.ROUNDED, expand=True)
+        t.add_column("Step", justify="right", min_width=4)
+        t.add_column("Action", style="cyan", min_width=8)
+        t.add_column("Outcome", style="white")
+        for step in steps:
+            if step.get("stuck"):
+                outcome = f"[red]stuck: {step['stuck']}[/red]"
+            else:
+                outcome = (step.get("result") or "").replace("\n", " ")[:90]
+            t.add_row(str(step["step"]), step["action"], outcome)
+        console.print(t)
+
+    console.print()
+    console.rule()
+
+
 # ---------------------------------------------------------------------------
 # Public entry point — called directly from cli.py
 # ---------------------------------------------------------------------------

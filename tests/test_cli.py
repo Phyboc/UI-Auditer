@@ -198,6 +198,92 @@ class TestApply:
         assert len(extracted) == 1
 
 
+def _run_result(**overrides) -> dict:
+    """A finished run with one graded landing and one that could not be measured."""
+    result = {
+        "success": True,
+        "summary": "reached pricing",
+        "final_url": "https://example.com/pricing",
+        "stuck": None,
+        "steps": [
+            {"step": 1, "action": "click", "arguments": {"ref": "button:Accept#0"},
+             "result": "clicked button:Accept#0 -> https://example.com/pricing"},
+        ],
+        "page_scores": [
+            {"step": 0, "action": "navigate", "url": "https://example.com",
+             "score": 80, "grade": "B", "breakdown": {}, "dealbreakers": []},
+            {"step": 1, "action": "click", "url": "https://example.com/pricing",
+             "error": "TimeoutError: page went away"},
+        ],
+    }
+    result.update(overrides)
+    return result
+
+
+@pytest.fixture
+def agent_run(monkeypatch):
+    """Replace the browser side of --agent and record how run_task was called."""
+    calls = []
+    result = {"value": _run_result()}
+
+    def fake_run(task, url, tools, **kwargs):
+        calls.append({"task": task, "url": url, "kwargs": kwargs})
+        return result["value"]
+
+    monkeypatch.setattr(cli_module, "run_task", fake_run)
+    monkeypatch.setattr(cli_module, "BrowserTools", lambda session: "tools")
+    return calls, result
+
+
+class TestAgent:
+    def test_the_run_goes_to_the_agent_not_the_audit(self, agent_run, extracted):
+        calls, _ = agent_run
+        result = _run("example.com", "--json", "--agent", "sign up")
+        assert result.exit_code == 0
+        assert extracted == []  # the old single-page path was never taken
+        assert calls[0]["task"] == "sign up"
+        assert calls[0]["url"] == "https://example.com"
+        assert calls[0]["kwargs"]["persona"]["name"]
+
+    def test_json_payload_carries_the_run(self, agent_run):
+        payload = _payload(_run("example.com", "--json", "--agent", "sign up").output)
+        assert set(payload) == {"agent"}
+        assert payload["agent"]["final_url"].endswith("/pricing")
+
+    def test_the_report_shows_the_run_and_an_unmeasured_landing(self, agent_run):
+        out = _run("example.com", "--agent", "sign up").output
+        assert "reached pricing" in out
+        assert "error" in out
+
+    def test_the_report_names_the_stuck_run(self, agent_run):
+        _, result = agent_run
+        result["value"] = _run_result(success=False, summary="", stuck={
+            "reason": "repeated-action", "step": 3, "action": "click",
+            "detail": "click button:Accept#0 issued 3 times in a row"})
+        out = _run("example.com", "--agent", "sign up").output
+        assert "repeated-action" in out
+        assert "did not finish" not in out
+
+    def test_a_run_that_did_not_finish_exits_one(self, agent_run):
+        _, result = agent_run
+        result["value"] = _run_result(success=False, summary="blocked")
+        assert _run("example.com", "--agent", "sign up").exit_code == 1
+
+    def test_agent_refuses_the_audit_only_flags(self, agent_run):
+        result = _run("example.com", "--agent", "sign up", "--crawl", "2")
+        assert result.exit_code == 1
+        assert "--agent" in result.output
+
+    def test_fail_under_sees_the_worst_landing(self, agent_run):
+        _, result = agent_run
+        result["value"] = _run_result(page_scores=[
+            {"step": 0, "action": "navigate", "url": "https://example.com",
+             "score": 12, "grade": "F", "breakdown": {}, "dealbreakers": []},
+        ])
+        run = _run("example.com", "--json", "--agent", "sign up", "--fail-under", "50")
+        assert run.exit_code == 1
+
+
 class TestExitCodes:
     def test_fail_under_too_high_exits_one(self, extracted):
         result = _run("example.com", "--json", "--fail-under", "101")

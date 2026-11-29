@@ -13,6 +13,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
 
 from .advisor import get_suggestions, write_css_fix_file  # noqa: E402
+from .agent import BrowserTools, run_task  # noqa: E402
 from .extractor import Session, UIProperties  # noqa: E402
 from .fixer import verify_fixes  # noqa: E402
 from .reporter import (  # noqa: E402
@@ -20,6 +21,7 @@ from .reporter import (  # noqa: E402
     print_comparison,
     print_crawl_table,
     print_report,
+    print_run_report,
 )
 from .scorer import find_persona, load_all_personas, score  # noqa: E402
 
@@ -87,6 +89,23 @@ def _crawl(session: Session, first: UIProperties, count: int, timeout: int,
     return pages
 
 
+def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int) -> dict:
+    """Drive the site once with a model and return ``run_task``'s result."""
+    with _session(timeout) as session:
+        with console.status(f"[cyan]Driving {url}…[/cyan]"):
+            try:
+                session.open()
+                return run_task(task, url, BrowserTools(session), persona=persona)
+            except RuntimeError as exc:
+                # Setup problems (Playwright / Chromium missing) already carry the fix.
+                console.print(f"[red]Cannot run the agent:[/red] {exc}")
+            except Exception as exc:  # noqa: BLE001 - a reason, not a traceback
+                console.print(
+                    f"[red]Agent failed:[/red] {str(exc).splitlines()[0][:300]}"
+                )
+    sys.exit(1)
+
+
 @click.command()
 @click.argument("url")
 @click.option("--persona", "-p", default="gen_z",
@@ -102,12 +121,14 @@ def _crawl(session: Session, first: UIProperties, count: int, timeout: int,
               help="Score against all five personas in one run.")
 @click.option("--crawl", type=click.INT, default=0, show_default=True,
               help="Also audit up to N same-origin links found on the page.")
+@click.option("--agent", "agent_task", default=None,
+              help="Let a model drive the browser to complete TASK, grading every landing.")
 @click.option("--fail-under", "fail_under", type=click.INT, default=None,
               help="Exit with status 1 when any audited page scores below this.")
 @click.option("--output", "-o", "output_path", default=None,
               help="Output path for suggested CSS fixes (default: suggested_fixes.css).")
 def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, crawl,
-         fail_under, output_path):
+         agent_task, fail_under, output_path):
     """Evaluate a webpage's UI against a target audience persona."""
 
     console.quiet = bool(output_json)  # keep stdout clean for piping
@@ -125,6 +146,28 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
     except Exception as e:
         console.print(f"[red]Persona error:[/red] {e}")
         sys.exit(1)
+
+    if agent_task:
+        # --agent is its own pass over the site: the model decides what to see,
+        # so crawling, comparing and fixing would each be answering a question
+        # the run has already answered.
+        if crawl or compare or suggest_fix or apply_fixes:
+            console.print("[red]--agent drives the browser itself: drop "
+                          "--crawl, --compare, --fix and --apply.[/red]")
+            sys.exit(1)
+        run = _run_agent_or_exit(url, agent_task, persona_data, timeout)
+        if output_json:
+            print(json.dumps({"agent": run}, indent=2))
+        else:
+            print_run_report(run)
+        if fail_under is not None:
+            graded = [e["score"] for e in run["page_scores"] if "score" in e]
+            worst = min(graded) if graded else 100
+            if worst < fail_under:
+                console.print(f"[red]Score {worst} is below --fail-under {fail_under}[/red]")
+                sys.exit(1)
+        # A run that stopped short is a failed run, whatever the pages scored.
+        sys.exit(0 if run["success"] and not run["stuck"] else 1)
 
     # One browser renders the start page and every crawled link, then closes
     # before the (slow, optional) LLM call so no process sits idle in between.
