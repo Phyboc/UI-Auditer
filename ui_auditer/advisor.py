@@ -80,6 +80,67 @@ def call_llm(prompt: str) -> str:
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"]
 
+def call_llm_tools(messages, tools: list[dict], *, model: str | None = None,
+                   timeout: int = 60) -> dict:
+    """One tool-enabled turn. Returns ``{"content", "tool_calls"}``.
+
+    Sits beside ``call_llm`` rather than replacing it: ``call_llm`` answers with
+    JSON text and the fix pipeline (plus seventeen tests) depends on that.
+
+    ``messages`` may be a plain prompt string or a full message list; the agent
+    loop passes the list so the model sees its own previous tool calls.
+    """
+    llm_api_key = os.getenv("LLM_API_KEY")
+    if not llm_api_key:
+        raise ValueError("LLM_API_KEY must be set in the environment variables.")
+
+    if isinstance(messages, str):
+        messages = [{"role": "user", "content": messages}]
+
+    response = requests.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {llm_api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/Phyboc/UI-Auditer",
+        },
+        json={
+            "model": model or os.getenv("LLM_MODEL", "google/gemini-2.0-flash-exp:free"),
+            "messages": messages,
+            "tools": tools,
+            "tool_choice": "auto",
+            "temperature": 0.2,
+            "max_tokens": 1024,
+        },
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    message = response.json()["choices"][0]["message"]
+    return {
+        "content": message.get("content") or "",
+        "tool_calls": _normalise_tool_calls(message.get("tool_calls") or []),
+    }
+
+
+def _normalise_tool_calls(raw_calls: list[dict]) -> list[dict]:
+    """Flatten OpenAI-shaped tool calls and parse their JSON arguments."""
+    calls: list[dict] = []
+    for index, call in enumerate(raw_calls):
+        function = call.get("function") or {}
+        arguments = function.get("arguments")
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments or "{}")
+            except json.JSONDecodeError:
+                arguments = {}
+        calls.append({
+            "id": call.get("id") or f"call_{index}",
+            "name": function.get("name") or "",
+            "arguments": arguments or {},
+        })
+    return calls
+
+
 def _parse_json(raw: str) -> dict:
     """Extract and parse JSON from LLM response.
 
