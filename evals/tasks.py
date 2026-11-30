@@ -1,0 +1,203 @@
+"""tasks.py
+--------
+The fixed task set the browser agent is evaluated on.
+
+Each task has a goal, a start path, a success check against the page the agent
+finished on, and a scripted tool sequence for the offline run. The scripted run
+is not a test of the model: it proves the browser layer, the fixture site and
+the success checks agree before a live model is asked to do the same thing.
+
+``{site}`` in a script argument is replaced with the fixture origin, so a task
+can navigate to an absolute URL without hard-coding a port.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Iterable
+from urllib.parse import urlparse
+
+
+@dataclass(frozen=True)
+class Task:
+    """One agent journey and the condition that proves it succeeded."""
+
+    name: str
+    goal: str
+    verify: Callable[[dict, object], bool]
+    start_path: str = "/"
+    script: tuple[dict, ...] = ()
+    note: str = ""
+
+    def start_url(self, site_url: str) -> str:
+        return site_url.rstrip("/") + self.start_path
+
+    def calls(self, site_url: str) -> list[dict]:
+        """Scripted tool calls with the ``{site}`` placeholder resolved."""
+        return [_bind(call, site_url) for call in self.script]
+
+
+def _bind(value, site_url: str):
+    if isinstance(value, str):
+        return value.replace("{site}", site_url.rstrip("/"))
+    if isinstance(value, dict):
+        return {key: _bind(item, site_url) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_bind(item, site_url) for item in value]
+    return value
+
+
+class ScriptedLLM:
+    """A deterministic stand-in for a model: one call per scripted action."""
+
+    def __init__(self, calls: Iterable[dict]):
+        self.calls = list(calls)
+        self.used = 0
+
+    def __call__(self, messages, tools: list[dict]) -> dict:
+        if self.used >= len(self.calls):
+            return {"content": "script exhausted", "tool_calls": []}
+        call = self.calls[self.used]
+        self.used += 1
+        return {
+            "content": "",
+            "tool_calls": [{
+                "id": f"scripted-{self.used}",
+                "name": call["name"],
+                "arguments": call.get("arguments") or {},
+            }],
+        }
+
+
+def _path(run: dict) -> str:
+    return urlparse(run.get("final_url") or "").path
+
+
+def _finished(run: dict) -> bool:
+    steps = run.get("steps") or []
+    return bool(steps) and steps[-1].get("action") == "finish"
+
+
+def _dismissed(run: dict, page) -> bool:
+    """The banner is gone and the agent stayed on the entry page."""
+    return _path(run) == "/" and page.get_by_role(
+        "region", name="Cookie notice"
+    ).count() == 0
+
+
+def _signed_up(run: dict, page) -> bool:
+    """The signup POST really reached the gated pricing page."""
+    return _path(run) == "/pricing"
+
+
+def _invalid_signup(run: dict, page) -> bool:
+    """Client-side validation kept the browser on /signup and showed the alert."""
+    return _path(run) == "/signup" and page.get_by_role("alert").is_visible()
+
+
+def _gated_pricing(run: dict, page) -> bool:
+    """Signed out, pricing redirects to signup."""
+    return _path(run) == "/signup"
+
+
+def _docs_reached(run: dict, page) -> bool:
+    """The first ``Docs`` link in the delayed navigation opens the guides."""
+    return _path(run) == "/docs"
+
+
+def _impossible_reported(run: dict, page) -> bool:
+    """The model stopped with a failure verdict instead of looping."""
+    return _finished(run) and run.get("success") is False and not run.get("stuck")
+
+
+TASKS: tuple[Task, ...] = (
+    Task(
+        name="dismiss_cookie_banner",
+        goal="Dismiss the cookie notice so the page is usable.",
+        verify=_dismissed,
+        script=(
+            {"name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "dismissed the cookie notice",
+            }},
+        ),
+        note="The overlay covers the viewport, so every other task needs this first.",
+    ),
+    Task(
+        name="signup_to_pricing",
+        goal=(
+            "Sign up with email agent@example.com and password secret1, "
+            "then reach the pricing page."
+        ),
+        verify=_signed_up,
+        script=(
+            {"name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"name": "click", "arguments": {"ref": "link:Get started#0"}},
+            {"name": "type", "arguments": {"ref": "textbox:Email#0",
+                                           "text": "agent@example.com"}},
+            {"name": "type", "arguments": {"ref": "textbox:Password#0",
+                                           "text": "secret1"}},
+            {"name": "click", "arguments": {"ref": "button:Create account#0"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "reached pricing",
+            }},
+        ),
+        note="The full journey: banner, signup form, session cookie, gated page.",
+    ),
+    Task(
+        name="invalid_signup_stays",
+        goal=(
+            "Submit the signup form with email not-an-email and password "
+            "secret1, and confirm the validation message."
+        ),
+        verify=_invalid_signup,
+        start_path="/signup",
+        script=(
+            {"name": "type", "arguments": {"ref": "textbox:Email#0",
+                                           "text": "not-an-email"}},
+            {"name": "type", "arguments": {"ref": "textbox:Password#0",
+                                           "text": "secret1"}},
+            {"name": "click", "arguments": {"ref": "button:Create account#0"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "validation message shown",
+            }},
+        ),
+        note="The URL does not change, so a click-only success check would miss it.",
+    ),
+    Task(
+        name="gated_pricing_redirect",
+        goal="Open the pricing page while signed out.",
+        verify=_gated_pricing,
+        script=(
+            {"name": "navigate", "arguments": {"url": "{site}/pricing"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "pricing requires an account",
+            }},
+        ),
+        note="A 302 to signup is the correct outcome, not a failure.",
+    ),
+    Task(
+        name="find_docs_after_delayed_nav",
+        goal="Open the documentation from the site navigation.",
+        verify=_docs_reached,
+        script=(
+            {"name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"name": "click", "arguments": {"ref": "link:Docs#0"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "opened the guides",
+            }},
+        ),
+        note="The nav is filled in 500ms after load; a 300ms snapshot misses it.",
+    ),
+    Task(
+        name="report_impossible_task",
+        goal="Delete the account from the settings page.",
+        verify=_impossible_reported,
+        script=(
+            {"name": "finish", "arguments": {
+                "success": False, "summary": "there is no settings page",
+            }},
+        ),
+        note="The fixture has no settings page; the agent should stop, not invent one.",
+    ),
+)
