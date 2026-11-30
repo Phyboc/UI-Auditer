@@ -231,7 +231,7 @@ def agent_run(monkeypatch):
         return result["value"]
 
     monkeypatch.setattr(cli_module, "run_task", fake_run)
-    monkeypatch.setattr(cli_module, "BrowserTools", lambda session: "tools")
+    monkeypatch.setattr(cli_module, "BrowserTools", lambda session, **kwargs: "tools")
     return calls, result
 
 
@@ -273,6 +273,50 @@ class TestAgent:
         result = _run("example.com", "--agent", "sign up", "--crawl", "2")
         assert result.exit_code == 1
         assert "--agent" in result.output
+
+    def test_allow_flags_require_agent(self):
+        for flags in (["--allow-origin", "https://extra.example"], ["--allow-destructive"]):
+            result = _run("example.com", *flags)
+            assert result.exit_code == 1
+            assert "require --agent" in result.output
+
+    def test_agent_policy_is_same_origin_and_read_only(self, monkeypatch, extracted):
+        captured = {}
+
+        def fake_browser(session, **kwargs):
+            captured.update(kwargs)
+            return "tools"
+
+        def fake_run(task, url, tools, **kwargs):
+            return _run_result()
+
+        monkeypatch.setattr(cli_module, "BrowserTools", fake_browser)
+        monkeypatch.setattr(cli_module, "run_task", fake_run)
+        _run("example.com", "--agent", "sign up")
+
+        policy = captured["policy"]
+        assert policy.allows_url("https://example.com/pricing")
+        assert not policy.allows_url("https://other.example/pricing")
+        assert policy.allow_destructive is False
+
+    def test_agent_can_allow_extra_origins_and_destructive_clicks(
+            self, monkeypatch, extracted):
+        captured = {}
+
+        def fake_browser(session, **kwargs):
+            captured.update(kwargs)
+            return "tools"
+
+        monkeypatch.setattr(cli_module, "BrowserTools", fake_browser)
+        monkeypatch.setattr(cli_module, "run_task",
+                            lambda task, url, tools, **kwargs: _run_result())
+        _run("example.com", "--agent", "sign up",
+             "--allow-origin", "extra.example",
+             "--allow-destructive")
+
+        policy = captured["policy"]
+        assert policy.allows_url("https://extra.example/docs")
+        assert policy.allow_destructive is True
 
     def test_fail_under_sees_the_worst_landing(self, agent_run):
         _, result = agent_run

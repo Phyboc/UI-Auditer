@@ -11,36 +11,8 @@ default-deny one.
 
 from __future__ import annotations
 
-from urllib.parse import urlparse
-
 from ui_auditer.agent import Ref
-
-# Phrases, not single verbs: "cancel" closes a dialog, "cancel account" does not.
-DESTRUCTIVE_PHRASES = frozenset({
-    "delete",
-    "deactivate",
-    "log out",
-    "logout",
-    "sign out",
-    "purchase",
-    "checkout",
-    "pay now",
-    "unsubscribe",
-    "close account",
-    "cancel account",
-    "remove account",
-})
-
-
-def same_origin(url: str, base: str) -> bool:
-    """True for a relative URL or one with the base's scheme and host."""
-    target = urlparse(url)
-    origin = urlparse(base)
-    if not target.scheme and not target.netloc:
-        return True
-    return (target.scheme or origin.scheme, target.netloc) == (
-        origin.scheme, origin.netloc
-    )
+from ui_auditer.policy import DESTRUCTIVE_PHRASES, same_origin
 
 
 def _ref_name(ref: str) -> str:

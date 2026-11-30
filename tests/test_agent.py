@@ -19,6 +19,7 @@ from ui_auditer.agent import (  # noqa: E402
     run_task,
 )
 from ui_auditer.extractor import Session  # noqa: E402
+from ui_auditer.policy import ActionBlocked, ActionPolicy  # noqa: E402
 from tests.fixtures.site.server import make_server  # noqa: E402
 
 
@@ -170,6 +171,32 @@ class TestTools:
         assert tools.page.input_value("#email") == "still@here.com"
 
 
+class TestPolicy:
+    def test_navigation_to_another_origin_is_blocked(self, tools, site):
+        tools.navigate(site + "/")
+        with pytest.raises(ActionBlocked, match="allowed origins"):
+            tools.navigate("https://example.com/")
+        assert tools.url.startswith(site)
+
+    def test_destructive_click_is_blocked_before_it_happens(self, tools, site):
+        tools.navigate(site + "/")
+        tools.page.set_content(
+            '<button onclick="window.deleted = true">Delete account</button>'
+        )
+        with pytest.raises(ActionBlocked, match="read-only"):
+            tools.click("button:Delete account#0")
+        assert tools.page.evaluate("window.deleted") is None
+
+    def test_destructive_click_can_be_opted_into(self, tools, site):
+        tools.navigate(site + "/")
+        tools.policy = ActionPolicy.for_start(site).with_destructive()
+        tools.page.set_content(
+            '<button onclick="window.deleted = true">Delete account</button>'
+        )
+        tools.click("button:Delete account#0")
+        assert tools.page.evaluate("window.deleted") is True
+
+
 class TestStuckWatcher:
     """Unit tests: the decision, without a browser or a model."""
 
@@ -277,6 +304,29 @@ class TestLoop:
         assert len(result["steps"]) == 2
         assert result["success"] is False
         assert result["stuck"] is None
+
+    def test_a_policy_blocked_snapshot_is_reported_not_raised(self, tools, site,
+                                                              monkeypatch):
+        """An off-origin page must not crash the loop while it records the step."""
+        tools.navigate(site + "/")
+        original = tools.snapshot
+        calls = {"count": 0}
+
+        def guarded(limit: int = 60):
+            calls["count"] += 1
+            if calls["count"] > 1:
+                raise ActionBlocked("navigation is blocked")
+            return original(limit=limit)
+
+        monkeypatch.setattr(tools, "snapshot", guarded)
+        script = [
+            {"id": "1", "name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"id": "2", "name": "finish", "arguments": {"success": True}},
+        ]
+        result = run_task("dismiss", site + "/", tools, llm=self._scripted(script))
+
+        assert result["success"] is True
+        assert result["steps"][0]["result"].startswith("error: ActionBlocked")
 
     def test_a_repeated_action_is_caught_before_the_budget(self, tools, site):
         def llm(messages, tool_specs):

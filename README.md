@@ -32,6 +32,7 @@
   - [Environment Variables](#environment-variables)
 - [Usage](#-usage)
   - [Basic Audit](#basic-audit)
+  - [Agent-Driven Audit](#agent-driven-audit)
   - [Personas](#personas)
   - [AI‑Powered Fix Suggestions](#ai-powered-fix-suggestions)
   - [Custom Output Path](#custom-output-path)
@@ -229,6 +230,37 @@ ui-auditer https://example.com --fail-under 55
 with `url`, `persona` and `min_score` inputs. `--crawl` counts every audited page
 when `--fail-under` is set, so one bad page in a crawl fails the job.
 
+### Agent-Driven Audit
+
+`--agent TASK` lets a model drive a real browser one action at a time, using the
+accessibility tree's role/name refs instead of CSS selectors. Every page it
+lands on is scored for the selected persona, and the report carries each step,
+the landings, and whether the run finished or got stuck:
+
+```bash
+ui-auditer https://example.com --persona elderly \
+  --agent "Sign up with agent@example.com and reach the pricing page."
+```
+
+The default policy is **read-only and same-origin**: the agent may visit the
+origin it starts on and click ordinary controls, but a click whose accessible
+name looks destructive (delete, log out, pay now, …) is refused before
+Playwright sees it. A direct navigation to another origin is refused before the
+request is made; a click or same-origin redirect that lands off-origin is
+refused once it lands, and the agent may not read or act on that page. Widen
+it deliberately:
+
+```bash
+# Allow a second origin (repeatable) and destructive clicks
+ui-auditer https://example.com --agent "Delete the draft" \
+  --allow-origin https://accounts.example.com --allow-destructive
+```
+
+A blocked action is returned to the model as a tool error, so it can choose
+another path instead of ending the run. `--agent` is exclusive with `--crawl`,
+`--compare`, `--fix` and `--apply`; use `--json` for the full transcript and
+`--fail-under` to fail on the worst landing.
+
 ### Personas
 
 | Slug | Audience | Color Scheme | Font Range | Density | Animations | Min contrast |
@@ -396,6 +428,7 @@ Every dimension is computed from the rendered page rather than estimated from th
 - Personas are literature-informed, not empirically validated; the dimension weights are hand-set rather than calibrated against human ratings.
 - `--crawl` follows same-origin links found on the start page only — one level deep, no sitemap, and no JavaScript-discovered routes. Screenshots are not captured yet.
 - `--apply` verifies rules one at a time in the submitted order, so a rule that only helps after another rule is applied first can be dropped for lack of a gain on its own.
+- The `--agent` policy is origin/name based: it cannot understand intent. A destructive control with a neutral label can still be clicked, and subresources/iframes are not restricted. Treat it as a guardrail, not a sandbox.
 
 ---
 
@@ -441,14 +474,16 @@ runs in CI; `--live` needs `LLM_API_KEY`.
 
 | Module | Tests | What's covered |
 |---|---|---|
-| `test_advisor.py` | 17 | Advisor unit tests |
+| `test_advisor.py` | 20 | JSON parsing, fallback suggestions, tool-enabled model calls |
+| `test_agent.py` | 35 | Refs, snapshots, tools, allowlist policy, stuck detection, loop, page scores |
+| `test_cli.py` | 25 | Flag wiring for audit, crawl, compare, apply, agent and allowlist paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
-| `test_extractor.py` | 4 | `UIProperties` dataclass defaults, custom values, instance independence |
-| `test_integration.py` | 11 | Real browser on a local fixture: interactive counts, motion, dealbreaker signals, contrast samples with typography and element annotations, large-text exception, injected-CSS re-measurement, full pipeline |
-| `test_cli.py` | 13 | Flag wiring with a stubbed extractor: `--compare`, `--apply`, `--crawl`, `--fail-under`, JSON payload shape, exit codes |
-| `test_fixer.py` | 14 | CSS rendering, duplicate collapsing, keep/drop rules, cumulative verification, failure handling |
-| `test_scorer.py` | 84 | Persona loading, slug matching, all five scoring rules, contrast blending, the WCAG large-text exception, annotated findings, weighted typography, every declared dealbreaker, dealbreaker/persona parity, full pipeline |
 | `test_eval.py` | 15 | Agent task checks, page-verified success, aggregation, safety probe, live wiring, scripted fixture suite |
+| `test_extractor.py` | 11 | `UIProperties`, the session, and the live-page measurement path |
+| `test_fixer.py` | 14 | CSS rendering, duplicate collapsing, keep/drop rules, cumulative verification, failure handling |
+| `test_integration.py` | 11 | Real browser on a local fixture: interactive counts, motion, dealbreaker signals, contrast samples with typography and element annotations, large-text exception, injected-CSS re-measurement, full pipeline |
+| `test_policy.py` | 12 | Origin normalisation, allowlist expansion, and read-only destructive-click refusals |
+| `test_scorer.py` | 84 | Persona loading, slug matching, all five scoring rules, contrast blending, the WCAG large-text exception, annotated findings, weighted typography, every declared dealbreaker, dealbreaker/persona parity, full pipeline |
 
 ---
 
@@ -462,6 +497,9 @@ web_auditer/                # this checkout
 │   ├── 🚀 __main__.py        # python -m ui_auditer support
 │   ├── ⚙️  cli.py             # Entry point — Click commands, pipeline orchestration
 │   ├── 🌐 extractor.py       # Playwright browser engine — renders pages & extracts computed styles
+│   ├── 🤖 agent.py           # Model-driven browser agent — refs, tools, page scores
+│   ├── 🛡️  policy.py          # Same-origin allowlist and read-only click policy
+│   ├── 📜 _MEASURE_JS.py     # Injected measurement script shared by audit and agent
 │   ├── 🎨 contrast.py        # WCAG 2.1 colour parsing, luminance and contrast ratios
 │   ├── 📊 scorer.py          # Heuristic engine — scores properties against persona rules
 │   ├── 📄 reporter.py        # Rich terminal renderer — tables, panels, colour bars
@@ -500,6 +538,8 @@ web_auditer/                # this checkout
 |---|---|
 | `cli.py` | Click decorators, persona loading, error handling, JSON/terminal output routing |
 | `extractor.py` | Launches headless Chromium, evaluates a single JS blob that extracts computed styles, text-node density, contrast pairs and weighted font sizes |
+| `agent.py` | Ref-based browser tools, the model loop, per-landing scoring and stuck detection |
+| `policy.py` | Same-origin allowlist and read-only destructive-click policy for `--agent` |
 | `contrast.py` | WCAG 2.1 colour parsing, relative luminance, alpha compositing and contrast ratios (unit-tested) |
 | `scorer.py` | 5 scoring functions + dealbreaker checker; clean swap‑in point for ML models ✨ |
 | `reporter.py` | Rich‑powered terminal output — responsive to narrow/wide terminals |
@@ -546,8 +586,10 @@ URL  ──▶  🌐 extractor.py
 - [x] `--apply` — closed-loop verification: render each suggested rule, keep only the ones that hold the score
 - [x] `--crawl N` + `--fail-under N`, with a GitHub Actions workflow
 - [x] Element annotations on low-contrast findings (`worst 2.85:1 at p.intro`)
+- [x] `--agent TASK` — model-driven browser walks with per-landing grades and stuck detection
+- [x] Same-origin/read-only allowlist with `--allow-origin` and `--allow-destructive`
 - [x] Agent evaluation harness — six fixture tasks, page-verified success, live model runs, and a safety probe
-- [x] 223 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 242 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
 - [ ] 🔍 axe-core cross-check for tap targets and landmark structure

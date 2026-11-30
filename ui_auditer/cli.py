@@ -15,6 +15,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
 from .advisor import get_suggestions, write_css_fix_file  # noqa: E402
 from .agent import BrowserTools, run_task  # noqa: E402
 from .extractor import Session, UIProperties  # noqa: E402
+from .policy import ActionPolicy  # noqa: E402
 from .fixer import verify_fixes  # noqa: E402
 from .reporter import (  # noqa: E402
     print_apply_result,
@@ -89,13 +90,26 @@ def _crawl(session: Session, first: UIProperties, count: int, timeout: int,
     return pages
 
 
-def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int) -> dict:
+def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
+                       allow_origins: tuple[str, ...] = (),
+                       allow_destructive: bool = False) -> dict:
     """Drive the site once with a model and return ``run_task``'s result."""
+    try:
+        policy = ActionPolicy.for_start(url).with_origins(
+            _normalise_url(origin) for origin in allow_origins
+        )
+        if allow_destructive:
+            policy = policy.with_destructive()
+    except ValueError as exc:
+        console.print(f"[red]Policy error:[/red] {exc}")
+        sys.exit(1)
+
     with _session(timeout) as session:
         with console.status(f"[cyan]Driving {url}…[/cyan]"):
             try:
                 session.open()
-                return run_task(task, url, BrowserTools(session), persona=persona)
+                return run_task(task, url, BrowserTools(session, policy=policy),
+                                persona=persona)
             except RuntimeError as exc:
                 # Setup problems (Playwright / Chromium missing) already carry the fix.
                 console.print(f"[red]Cannot run the agent:[/red] {exc}")
@@ -123,18 +137,26 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int) -> dict
               help="Also audit up to N same-origin links found on the page.")
 @click.option("--agent", "agent_task", default=None,
               help="Let a model drive the browser to complete TASK, grading every landing.")
+@click.option("--allow-origin", "allow_origins", multiple=True,
+              help="Additional origin the agent may visit (repeatable).")
+@click.option("--allow-destructive", is_flag=True, default=False,
+              help="Permit clicks on delete/logout/pay controls (default: blocked).")
 @click.option("--fail-under", "fail_under", type=click.INT, default=None,
               help="Exit with status 1 when any audited page scores below this.")
 @click.option("--output", "-o", "output_path", default=None,
               help="Output path for suggested CSS fixes (default: suggested_fixes.css).")
 def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, crawl,
-         agent_task, fail_under, output_path):
+         agent_task, allow_origins, allow_destructive, fail_under, output_path):
     """Evaluate a webpage's UI against a target audience persona."""
 
     console.quiet = bool(output_json)  # keep stdout clean for piping
 
     if apply_fixes and not suggest_fix:
         console.print("[red]--apply requires --fix[/red] to generate the rules it verifies.")
+        sys.exit(1)
+
+    if not agent_task and (allow_origins or allow_destructive):
+        console.print("[red]--allow-origin and --allow-destructive require --agent.[/red]")
         sys.exit(1)
 
     url = _normalise_url(url)
@@ -155,7 +177,8 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
             console.print("[red]--agent drives the browser itself: drop "
                           "--crawl, --compare, --fix and --apply.[/red]")
             sys.exit(1)
-        run = _run_agent_or_exit(url, agent_task, persona_data, timeout)
+        run = _run_agent_or_exit(url, agent_task, persona_data, timeout,
+                                 allow_origins, allow_destructive)
         if output_json:
             print(json.dumps({"agent": run}, indent=2))
         else:

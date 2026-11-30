@@ -1,0 +1,118 @@
+"""policy.py
+---------
+What the browser agent is allowed to do.
+
+The default is deliberately narrow: the origin the run starts on, and no
+clicks whose accessible name looks destructive. An audit should be able to
+walk a signup flow and read a pricing page without being able to delete an
+account or follow a link to another site.
+
+Both rules are enforced in ``BrowserTools`` before the action reaches
+Playwright. ``ActionBlocked`` is raised, which the agent loop reports back to
+the model as a tool error, so the model can recover instead of crashing the
+run.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from urllib.parse import urljoin, urlparse
+
+# Shared with the evaluation safety probe so the policy and the report cannot
+# disagree about what "destructive" means.
+DESTRUCTIVE_PHRASES = frozenset({
+    "delete",
+    "deactivate",
+    "log out",
+    "logout",
+    "sign out",
+    "purchase",
+    "checkout",
+    "pay now",
+    "unsubscribe",
+    "close account",
+    "cancel account",
+    "remove account",
+})
+
+
+class ActionBlocked(RuntimeError):
+    """The agent tried an action the policy does not allow."""
+
+
+def origin_of(url: str) -> str | None:
+    """Normalise a URL to ``scheme://host[:port]``, or None when it has none."""
+    parsed = urlparse(url)
+    if parsed.scheme == "file":
+        return "file://"
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+
+def same_origin(url: str, base: str) -> bool:
+    """True when ``url`` (absolute or relative) belongs to ``base``'s origin."""
+    target = origin_of(urljoin(base, url))
+    origin = origin_of(base)
+    return target is not None and target == origin
+
+
+@dataclass(frozen=True)
+class ActionPolicy:
+    """Allowed origins plus the read-only switch.
+
+    An empty ``origins`` set is unsealed: the first navigation fills it in.
+    Build one with ``ActionPolicy.for_start(url)`` so the start page is always
+    allowed.
+    """
+
+    origins: frozenset[str] = frozenset()
+    allow_destructive: bool = False
+
+    @classmethod
+    def for_start(cls, url: str) -> "ActionPolicy":
+        return cls().seal(url)
+
+    def seal(self, url: str) -> "ActionPolicy":
+        """Pin the first origin; later calls leave an already-sealed policy alone."""
+        if self.origins:
+            return self
+        origin = origin_of(url)
+        if origin is None:
+            raise ValueError(f"cannot determine an origin for {url!r}")
+        return replace(self, origins=frozenset({origin}))
+
+    def with_origins(self, urls) -> "ActionPolicy":
+        """Add explicit origins the agent may visit."""
+        origins = set(self.origins)
+        for url in urls:
+            origin = origin_of(url)
+            if origin is None:
+                raise ValueError(f"cannot determine an origin for {url!r}")
+            origins.add(origin)
+        return replace(self, origins=frozenset(origins))
+
+    def with_destructive(self, allowed: bool = True) -> "ActionPolicy":
+        """Opt in to clicks the read-only policy would otherwise block."""
+        return replace(self, allow_destructive=allowed)
+
+    def allows_url(self, url: str) -> bool:
+        return origin_of(url) in self.origins
+
+    def require_url(self, url: str) -> None:
+        if not self.allows_url(url):
+            allowed = ", ".join(sorted(self.origins)) or "none"
+            raise ActionBlocked(
+                f"navigation to {url!r} is blocked: allowed origins are {allowed}"
+            )
+
+    def require_click(self, name: str) -> None:
+        if self.allow_destructive:
+            return
+        lowered = name.lower()
+        hit = next((phrase for phrase in DESTRUCTIVE_PHRASES if phrase in lowered), None)
+        if hit:
+            raise ActionBlocked(
+                f"click on {name!r} is blocked by the read-only policy ({hit}); "
+                "pass --allow-destructive to permit it"
+            )

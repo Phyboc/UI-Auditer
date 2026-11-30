@@ -26,8 +26,10 @@ import json
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from urllib.parse import urljoin
 
 from .advisor import call_llm_tools
+from .policy import ActionPolicy
 from .scorer import score
 
 if TYPE_CHECKING:  # typing only: the extractor must never depend on the agent
@@ -194,8 +196,10 @@ class BrowserTools:
     """What the agent may do, and nothing else."""
 
     def __init__(self, session, *, settle_ms: int = 300, nav_settle_ms: int = 700,
-                 action_timeout: int = 5000):
+                 action_timeout: int = 5000, policy: ActionPolicy | None = None):
         self.session = session
+        # An unsealed policy pins the first navigate() to that origin.
+        self.policy = policy or ActionPolicy()
         self.settle_ms = settle_ms
         # A page that fills its nav from a timer after load is quiet at 300ms and
         # noisy at 500ms. The quieter window is only paid once per navigation.
@@ -207,19 +211,36 @@ class BrowserTools:
     def url(self) -> str:
         return self.page.url
 
+    def _require_page(self) -> None:
+        """Refuse to read or act on a page outside the allowlist."""
+        self.policy.require_url(self.page.url)
+
     def navigate(self, url: str) -> str:
+        # Resolve relative URLs against the current page, then pin the first
+        # origin and refuse anything outside the allowlist.
+        target = urljoin(self.page.url, url)
+        self.policy = self.policy.seal(target)
+        self.policy.require_url(target)
         # domcontentloaded + a longer quiet window, never networkidle: a polling
         # page would otherwise never finish navigating.
-        self.page.goto(url, wait_until="domcontentloaded")
+        self.page.goto(target, wait_until="domcontentloaded")
+        # A same-origin request can still redirect off-origin; refuse the
+        # landing rather than letting a measurement silently run elsewhere.
+        self.policy.require_url(self.page.url)
         self._settle(quiet_ms=self.nav_settle_ms)
         return self.page.url
 
     def click(self, ref: str) -> str:
+        self._require_page()
+        self.policy.require_click(Ref.parse(ref).name)
         self._resolve(ref).click(timeout=self.action_timeout)
         self._settle()
+        # A link that looked harmless can still land on another origin.
+        self.policy.require_url(self.page.url)
         return self.page.url
 
     def type(self, ref: str, text: str) -> str:
+        self._require_page()
         self._resolve(ref).fill(text, timeout=self.action_timeout)
         return self.page.url
 
@@ -240,6 +261,7 @@ class BrowserTools:
             return locator_for(self.page, parsed)
 
     def snapshot(self, limit: int = 60) -> list[dict]:
+        self._require_page()
         return snapshot(self.page, limit=limit)
 
     def measure(self) -> UIProperties:
@@ -249,6 +271,7 @@ class BrowserTools:
         cookies, redirects and form state the journey has earned are all still
         in force when the measurement is taken.
         """
+        self._require_page()
         return self.session.measure_current_page()
 
     def _settle(self, quiet_ms: int | None = None, max_ms: int = 3000) -> None:
@@ -466,8 +489,11 @@ def run_task(
             summary = str(args.get("summary") or "")
             break
 
-        stuck = watcher.observe(step_no, name, args,
-                                _page_key(tools.url, tools.snapshot(limit)))
+        try:
+            page_key = _page_key(tools.url, tools.snapshot(limit))
+        except Exception:  # noqa: BLE001 - the next tool call reports the block
+            page_key = tools.url
+        stuck = watcher.observe(step_no, name, args, page_key)
         if stuck is not None:
             steps[-1]["stuck"] = stuck["reason"]
             break
