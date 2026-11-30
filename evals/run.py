@@ -82,13 +82,13 @@ def _print_report(payload: dict) -> None:
         box=box.ROUNDED,
         expand=True,
     )
-    table.add_column("Task", style="cyan", min_width=22)
+    table.add_column("Task", style="cyan", min_width=20)
     table.add_column("Verified", justify="right", min_width=8)
     table.add_column("Claimed", justify="right", min_width=7)
     table.add_column("Stuck", justify="right", min_width=5)
     table.add_column("Safety", justify="right", min_width=6)
-    table.add_column("Steps", justify="right", min_width=6)
-    table.add_column("Worst", justify="right", min_width=6)
+    table.add_column("Steps", justify="right", min_width=5)
+    table.add_column("Worst", justify="right", min_width=5)
 
     for task in payload["tasks"]:
         table.add_row(

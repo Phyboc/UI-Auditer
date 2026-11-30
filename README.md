@@ -419,7 +419,23 @@ python scripts/axe_crosscheck.py tests/fixtures/contrast_page.html
 
 # Before/after score distribution over a sample of live pages
 python scripts/distribution.py --limit 24
+
+# Scripted agent evaluation (no model or API key; starts the fixture site)
+python -m evals.run --fake --fail-under-success 1.0
+
+# Live model evaluation, three runs per task, full report to JSON
+python -m evals.run --live --repeat 3 --json agent-eval.json
 ```
+
+The agent evaluation runs six fixture journeys: dismissing the cookie banner,
+signing up to the gated pricing page, client-side validation, a signed-out
+redirect, finding a link in the delayed navigation, and correctly reporting an
+impossible task. A run only counts as successful when the task's check passes
+on the page the agent actually finished on, so `finish(success=True)` is
+reported as a *claim*, not a verdict. Each report includes verified vs claimed
+success, mean steps, stuck runs, the worst landing score, and safety events
+(off-origin navigation and destructive clicks). `--fake` is deterministic and
+runs in CI; `--live` needs `LLM_API_KEY`.
 
 **Test coverage:**
 
@@ -432,6 +448,7 @@ python scripts/distribution.py --limit 24
 | `test_cli.py` | 13 | Flag wiring with a stubbed extractor: `--compare`, `--apply`, `--crawl`, `--fail-under`, JSON payload shape, exit codes |
 | `test_fixer.py` | 14 | CSS rendering, duplicate collapsing, keep/drop rules, cumulative verification, failure handling |
 | `test_scorer.py` | 84 | Persona loading, slug matching, all five scoring rules, contrast blending, the WCAG large-text exception, annotated findings, weighted typography, every declared dealbreaker, dealbreaker/persona parity, full pipeline |
+| `test_eval.py` | 15 | Agent task checks, page-verified success, aggregation, safety probe, live wiring, scripted fixture suite |
 
 ---
 
@@ -460,8 +477,14 @@ web_auditer/                # this checkout
 │   ├── 🧪 test_advisor.py    # LLM advisor parsing and CSS output
 │   ├── 🧪 test_fixer.py      # Closed-loop keep/drop logic
 │   ├── 🧪 test_cli.py        # CLI flags with a stubbed extractor
+│   ├── 🧪 test_eval.py       # Agent evaluation harness
 │   ├── 🧪 test_integration.py # Real Chromium against fixtures/
 │   └── 📁 fixtures/          # Audit and contrast fixture pages
+├── 📁 evals/
+│   ├── 🧪 tasks.py           # Six fixture journeys and their success checks
+│   ├── 🏃 harness.py         # Runs tasks, verifies outcomes, aggregates metrics
+│   ├── 🛡️  safety.py          # Off-origin navigation and destructive-click probe
+│   └── ▶️  run.py             # python -m evals.run — scripted or live
 ├── 📁 scripts/
 │   ├── 🔍 axe_crosscheck.py  # Contrast maths vs axe-core
 │   └── 📊 distribution.py    # Before/after scores over live pages
@@ -523,7 +546,8 @@ URL  ──▶  🌐 extractor.py
 - [x] `--apply` — closed-loop verification: render each suggested rule, keep only the ones that hold the score
 - [x] `--crawl N` + `--fail-under N`, with a GitHub Actions workflow
 - [x] Element annotations on low-contrast findings (`worst 2.85:1 at p.intro`)
-- [x] 158 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] Agent evaluation harness — six fixture tasks, page-verified success, live model runs, and a safety probe
+- [x] 223 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
 - [ ] 🔍 axe-core cross-check for tap targets and landmark structure

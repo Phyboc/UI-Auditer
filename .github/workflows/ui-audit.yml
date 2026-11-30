@@ -40,3 +40,6 @@ jobs:
 
       - name: Tests
         run: python -m pytest tests/ -q
+
+      - name: Agent evaluation (scripted)
+        run: python -m evals.run --fake --fail-under-success 1.0
