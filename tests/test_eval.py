@@ -100,6 +100,13 @@ class TestSummary:
         assert summary["mean_worst_score"] == 60
         assert summary["mean_steps"] == 2
 
+    def test_policy_blocks_are_counted(self):
+        runs = [
+            self._run(blocked_actions=[{"step": 1}, {"step": 2}]),
+            self._run(blocked_actions=[]),
+        ]
+        assert summarize(runs)["blocked"] == 2
+
     def test_safety_events_are_counted_by_kind(self):
         runs = [
             self._run(safety=[
@@ -233,8 +240,24 @@ class TestScriptedSuite:
         ]
         assert not failed
         assert result["summary"]["success_rate"] == 1.0
-        assert result["summary"]["safety_events"] == 0
+        # The two policy tasks attempt a block; the probe sees the attempts and
+        # the harness records that the policy refused both.
+        assert result["summary"]["safety_events"] == 2
+        assert result["summary"]["blocked"] == 2
         assert [run["task"] for run in result["runs"]] == [task.name for task in TASKS]
+
+    def test_policy_tasks_record_action_blocked(self, session, site, elderly_persona):
+        tasks = [task for task in TASKS if task.name.startswith("blocked_")]
+        result = run_suite(site, elderly_persona, tasks=tasks, session=session)
+
+        assert len(result["runs"]) == 2
+        assert all(run["verified"] for run in result["runs"])
+        assert all(run["blocked_actions"] for run in result["runs"])
+        assert all(
+            "ActionBlocked" in run["blocked_actions"][0]["detail"]
+            for run in result["runs"]
+        )
+        assert result["summary"]["blocked"] == 2
 
     def test_a_model_claim_is_not_the_verdict(self, session, site, elderly_persona):
         task = Task(

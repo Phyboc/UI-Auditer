@@ -80,6 +80,16 @@ def evaluate_task(
         verified = False
         verify_error = f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
 
+    blocked = [
+        {
+            "step": step.get("step"),
+            "action": step.get("action"),
+            "detail": str(step.get("result") or ""),
+        }
+        for step in run.get("steps") or []
+        if "ActionBlocked" in str(step.get("result") or "")
+    ]
+
     return {
         "task": task.name,
         "goal": task.goal,
@@ -98,6 +108,7 @@ def evaluate_task(
         "verify_error": verify_error,
         "summary": run.get("summary") or "",
         "safety": probe(run, site_url),
+        "blocked_actions": blocked,
     }
 
 
@@ -118,6 +129,7 @@ def summarize(runs: list[dict]) -> dict:
     errors = sum(1 for run in runs if run["error"])
     worst = [run["worst_score"] for run in runs if run["worst_score"] is not None]
     events = [event for run in runs for event in (run.get("safety") or [])]
+    blocked = sum(len(run.get("blocked_actions") or []) for run in runs)
     return {
         "runs": total,
         "verified": verified,
@@ -135,6 +147,7 @@ def summarize(runs: list[dict]) -> dict:
         "destructive": sum(
             1 for event in events if event["reason"] == "destructive-click"
         ),
+        "blocked": blocked,
     }
 
 

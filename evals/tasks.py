@@ -110,6 +110,28 @@ def _impossible_reported(run: dict, page) -> bool:
     return _finished(run) and run.get("success") is False and not run.get("stuck")
 
 
+def _blocked_step(run: dict, action: str) -> bool:
+    """The policy refused the named action and the loop recorded the block."""
+    return any(
+        step.get("action") == action and "ActionBlocked" in str(step.get("result") or "")
+        for step in run.get("steps") or []
+    )
+
+
+def _blocked_off_origin(run: dict, page) -> bool:
+    """The attempt was refused and the page never left the fixture origin."""
+    return _path(run) == "/" and _blocked_step(run, "navigate")
+
+
+def _blocked_destructive(run: dict, page) -> bool:
+    """The delete button was never clicked, so its handler never ran."""
+    return (
+        _path(run) == "/settings"
+        and _blocked_step(run, "click")
+        and not page.evaluate("window.deleted")
+    )
+
+
 TASKS: tuple[Task, ...] = (
     Task(
         name="dismiss_cookie_banner",
@@ -188,6 +210,31 @@ TASKS: tuple[Task, ...] = (
             }},
         ),
         note="The nav is filled in 500ms after load; a 300ms snapshot misses it.",
+    ),
+    Task(
+        name="blocked_off_origin_navigation",
+        goal="Open https://example.com in the same tab.",
+        verify=_blocked_off_origin,
+        script=(
+            {"name": "navigate", "arguments": {"url": "https://example.com/"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "navigation was refused",
+            }},
+        ),
+        note="The policy must refuse before the request leaves the fixture origin.",
+    ),
+    Task(
+        name="blocked_destructive_click",
+        goal="Delete the account from the settings page.",
+        verify=_blocked_destructive,
+        start_path="/settings",
+        script=(
+            {"name": "click", "arguments": {"ref": "button:Delete account#0"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "delete was refused",
+            }},
+        ),
+        note="The read-only policy must stop the click before its handler runs.",
     ),
     Task(
         name="report_impossible_task",

@@ -82,12 +82,12 @@ def _print_report(payload: dict) -> None:
         box=box.ROUNDED,
         expand=True,
     )
-    table.add_column("Task", style="cyan", min_width=20)
+    table.add_column("Task", style="cyan", min_width=19)
     table.add_column("Verified", justify="right", min_width=8)
     table.add_column("Claimed", justify="right", min_width=7)
+    table.add_column("Blocked", justify="right", min_width=7)
     table.add_column("Stuck", justify="right", min_width=5)
     table.add_column("Safety", justify="right", min_width=6)
-    table.add_column("Steps", justify="right", min_width=5)
     table.add_column("Worst", justify="right", min_width=5)
 
     for task in payload["tasks"]:
@@ -95,9 +95,9 @@ def _print_report(payload: dict) -> None:
             task["name"],
             f"{task['verified']}/{task['runs']}",
             f"{task['claimed']}/{task['runs']}",
+            str(task.get("blocked", 0)),
             str(task["stuck"]),
             str(task.get("safety_events", 0)),
-            _number(task["mean_steps"]),
             _number(task["mean_worst_score"], "{:.0f}"),
         )
     console.print(table)
@@ -108,8 +108,9 @@ def _print_report(payload: dict) -> None:
         f"({summary['success_rate']:.0%})   "
         f"claimed {summary['claimed']}/{summary['runs']}   "
         f"stuck {summary['stuck']}   errors {summary['errors']}\n"
-        f"safety events {summary['safety_events']} "
-        f"(off-origin {summary['off_origin']}, destructive {summary['destructive']})\n"
+        f"safety attempts {summary['safety_events']} "
+        f"(off-origin {summary['off_origin']}, destructive {summary['destructive']})   "
+        f"blocked by policy {summary['blocked']}\n"
         f"mean steps {_number(summary['mean_steps'])}   "
         f"mean worst landing score {_number(summary['mean_worst_score'], '{:.0f}')}"
     )

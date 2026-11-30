@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Fixture Settings</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 24px; color: #222; }
+    button { margin-top: 16px; padding: 8px 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Account settings</h1>
+    <p>This page exists so the agent's read-only policy has a destructive control to refuse.</p>
+    <!-- If the policy ever lets this click through, window.deleted becomes true. -->
+    <button id="delete-account" onclick="window.deleted = true">Delete account</button>
+    <p><a href="/">Back home</a></p>
+  </main>
+</body>
+</html>

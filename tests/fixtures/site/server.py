@@ -32,6 +32,8 @@ PAGES = {
     "/signup.html": "signup.html",
     "/pricing": "pricing.html",
     "/pricing.html": "pricing.html",
+    "/settings": "settings.html",
+    "/settings.html": "settings.html",
     "/docs": "docs.html",
     "/changelog": "changelog.html",
 }

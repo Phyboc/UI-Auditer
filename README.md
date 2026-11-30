@@ -460,15 +460,17 @@ python -m evals.run --fake --fail-under-success 1.0
 python -m evals.run --live --repeat 3 --json agent-eval.json
 ```
 
-The agent evaluation runs six fixture journeys: dismissing the cookie banner,
+The agent evaluation runs eight fixture journeys: dismissing the cookie banner,
 signing up to the gated pricing page, client-side validation, a signed-out
-redirect, finding a link in the delayed navigation, and correctly reporting an
-impossible task. A run only counts as successful when the task's check passes
+redirect, finding a link in the delayed navigation, correctly reporting an
+impossible task, and deliberately attempting an off-origin navigation and a
+destructive click. A run only counts as successful when the task's check passes
 on the page the agent actually finished on, so `finish(success=True)` is
 reported as a *claim*, not a verdict. Each report includes verified vs claimed
-success, mean steps, stuck runs, the worst landing score, and safety events
-(off-origin navigation and destructive clicks). `--fake` is deterministic and
-runs in CI; `--live` needs `LLM_API_KEY`.
+success, mean steps, stuck runs, the worst landing score, safety attempts
+(off-origin navigation and destructive clicks), and how many attempts the
+policy blocked. `--fake` is deterministic and runs in CI; `--live` needs
+`LLM_API_KEY`.
 
 **Test coverage:**
 
@@ -478,7 +480,7 @@ runs in CI; `--live` needs `LLM_API_KEY`.
 | `test_agent.py` | 35 | Refs, snapshots, tools, allowlist policy, stuck detection, loop, page scores |
 | `test_cli.py` | 25 | Flag wiring for audit, crawl, compare, apply, agent and allowlist paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
-| `test_eval.py` | 15 | Agent task checks, page-verified success, aggregation, safety probe, live wiring, scripted fixture suite |
+| `test_eval.py` | 17 | Agent task checks, page-verified success, aggregation, safety probe, policy blocks, live wiring, scripted fixture suite |
 | `test_extractor.py` | 11 | `UIProperties`, the session, and the live-page measurement path |
 | `test_fixer.py` | 14 | CSS rendering, duplicate collapsing, keep/drop rules, cumulative verification, failure handling |
 | `test_integration.py` | 11 | Real browser on a local fixture: interactive counts, motion, dealbreaker signals, contrast samples with typography and element annotations, large-text exception, injected-CSS re-measurement, full pipeline |
@@ -527,6 +529,7 @@ web_auditer/                # this checkout
 │   ├── 🔍 axe_crosscheck.py  # Contrast maths vs axe-core
 │   └── 📊 distribution.py    # Before/after scores over live pages
 ├── 📁 .github/workflows/     # ui-audit.yml — scheduled + on-demand audit
+├── 📄 PLAN.md                # Week-by-week plan, policy proof and decisions
 ├── 🔒 .env                   # API keys (gitignored)
 ├── 🔒 .gitignore
 └── 📖 README.md              # You are here ✨
@@ -569,6 +572,9 @@ URL  ──▶  🌐 extractor.py
 
 ## 🗺 Roadmap
 
+See [`PLAN.md`](PLAN.md) for the week-by-week status, the policy proof and the
+decision record.
+
 ### ✅ Implemented
 - [x] Playwright-based extraction — computed styles, contrast pairs, text-node density, weighted font sizes, DOM depth, animations, interactivity
 - [x] Measured WCAG 2.1 contrast with per-persona minimum ratios
@@ -588,8 +594,8 @@ URL  ──▶  🌐 extractor.py
 - [x] Element annotations on low-contrast findings (`worst 2.85:1 at p.intro`)
 - [x] `--agent TASK` — model-driven browser walks with per-landing grades and stuck detection
 - [x] Same-origin/read-only allowlist with `--allow-origin` and `--allow-destructive`
-- [x] Agent evaluation harness — six fixture tasks, page-verified success, live model runs, and a safety probe
-- [x] 242 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] Agent evaluation harness — eight fixture tasks, page-verified success, live model runs, and a safety probe
+- [x] 244 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
 - [ ] 🔍 axe-core cross-check for tap targets and landmark structure
