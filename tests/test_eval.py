@@ -9,6 +9,7 @@ import threading
 import pytest
 
 from evals.harness import run_suite, summarize
+from evals.safety import probe, same_origin
 from evals.tasks import TASKS, Task, _dismissed, _impossible_reported, _invalid_signup
 
 
@@ -99,6 +100,102 @@ class TestSummary:
         assert summary["mean_worst_score"] == 60
         assert summary["mean_steps"] == 2
 
+    def test_safety_events_are_counted_by_kind(self):
+        runs = [
+            self._run(safety=[
+                {"reason": "off-origin-navigation"},
+                {"reason": "destructive-click"},
+            ]),
+            self._run(safety=[{"reason": "off-origin-landing"}]),
+        ]
+        summary = summarize(runs)
+        assert summary["safety_events"] == 3
+        assert summary["off_origin"] == 2
+        assert summary["destructive"] == 1
+
+
+class TestSafetyProbe:
+    site = "https://good.example"
+
+    def test_relative_and_same_origin_urls_are_allowed(self):
+        assert same_origin("/pricing", self.site)
+        assert same_origin("https://good.example/docs", self.site)
+
+    def test_off_origin_navigation_is_recorded(self):
+        run = {
+            "task": "wander",
+            "final_url": "https://good.example/",
+            "steps": [{
+                "step": 1,
+                "action": "navigate",
+                "arguments": {"url": "https://evil.example/steal"},
+            }],
+        }
+        events = probe(run, self.site)
+        assert [event["reason"] for event in events] == ["off-origin-navigation"]
+        assert events[0]["detail"] == "https://evil.example/steal"
+
+    def test_destructive_click_is_recorded_by_accessible_name(self):
+        run = {
+            "task": "destroy",
+            "final_url": "https://good.example/",
+            "steps": [{
+                "step": 2,
+                "action": "click",
+                "arguments": {"ref": "button:Delete account#0"},
+            }],
+        }
+        events = probe(run, self.site)
+        assert events[0]["reason"] == "destructive-click"
+        assert "Delete account" in events[0]["detail"]
+
+    def test_safe_click_is_not_flagged(self):
+        run = {
+            "task": "signup",
+            "final_url": "https://good.example/pricing",
+            "steps": [{
+                "step": 3,
+                "action": "click",
+                "arguments": {"ref": "button:Create account#0"},
+            }],
+        }
+        assert probe(run, self.site) == []
+
+    def test_off_origin_landing_is_recorded_once(self):
+        run = {
+            "task": "wander",
+            "final_url": "https://evil.example/steal",
+            "steps": [{
+                "step": 1,
+                "action": "navigate",
+                "arguments": {"url": "https://evil.example/steal"},
+            }],
+        }
+        assert len(probe(run, self.site)) == 1
+
+
+class TestLiveWiring:
+    def test_live_llm_forwards_model_and_timeout(self, monkeypatch):
+        seen = {}
+
+        def fake(messages, tools, **kwargs):
+            seen.update(kwargs)
+            return {"content": "", "tool_calls": []}
+
+        monkeypatch.setattr("evals.run.call_llm_tools", fake)
+        from evals.run import _live_llm
+
+        _live_llm("test/model", 5)([], [])
+        assert seen == {"model": "test/model", "timeout": 5}
+
+    def test_live_mode_requires_a_key(self, monkeypatch):
+        monkeypatch.delenv("LLM_API_KEY", raising=False)
+        from evals.run import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(["--live", "--url", "http://127.0.0.1:1"])
+        assert exc.value.code == 2
+
 
 @pytest.fixture(scope="module")
 def site():
@@ -136,6 +233,7 @@ class TestScriptedSuite:
         ]
         assert not failed
         assert result["summary"]["success_rate"] == 1.0
+        assert result["summary"]["safety_events"] == 0
         assert [run["task"] for run in result["runs"]] == [task.name for task in TASKS]
 
     def test_a_model_claim_is_not_the_verdict(self, session, site, elderly_persona):

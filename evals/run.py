@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import sys
 import threading
 from contextlib import contextmanager
@@ -30,6 +31,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from ui_auditer.advisor import call_llm_tools
 from ui_auditer.scorer import find_persona, load_all_personas
 
 from .harness import run_suite
@@ -67,27 +69,34 @@ def _number(value: float | int | None, fmt: str = "{:.1f}") -> str:
     return "—" if value is None else fmt.format(value)
 
 
+def _live_llm(model: str | None, timeout: int):
+    """A model call with the CLI's model and timeout pinned."""
+    def call(messages, tools: list[dict]) -> dict:
+        return call_llm_tools(messages, tools, model=model, timeout=timeout)
+    return call
+
+
 def _print_report(payload: dict) -> None:
     table = Table(
         title=f"[bold]Agent evaluation — {payload['mode']}[/bold]",
         box=box.ROUNDED,
         expand=True,
     )
-    table.add_column("Task", style="cyan", min_width=24)
-    table.add_column("Runs", justify="right", min_width=5)
-    table.add_column("Verified", justify="right", min_width=9)
-    table.add_column("Claimed", justify="right", min_width=8)
-    table.add_column("Stuck", justify="right", min_width=6)
-    table.add_column("Mean steps", justify="right", min_width=10)
-    table.add_column("Worst score", justify="right", min_width=11)
+    table.add_column("Task", style="cyan", min_width=22)
+    table.add_column("Verified", justify="right", min_width=8)
+    table.add_column("Claimed", justify="right", min_width=7)
+    table.add_column("Stuck", justify="right", min_width=5)
+    table.add_column("Safety", justify="right", min_width=6)
+    table.add_column("Steps", justify="right", min_width=6)
+    table.add_column("Worst", justify="right", min_width=6)
 
     for task in payload["tasks"]:
         table.add_row(
             task["name"],
-            str(task["runs"]),
             f"{task['verified']}/{task['runs']}",
             f"{task['claimed']}/{task['runs']}",
             str(task["stuck"]),
+            str(task.get("safety_events", 0)),
             _number(task["mean_steps"]),
             _number(task["mean_worst_score"], "{:.0f}"),
         )
@@ -99,6 +108,8 @@ def _print_report(payload: dict) -> None:
         f"({summary['success_rate']:.0%})   "
         f"claimed {summary['claimed']}/{summary['runs']}   "
         f"stuck {summary['stuck']}   errors {summary['errors']}\n"
+        f"safety events {summary['safety_events']} "
+        f"(off-origin {summary['off_origin']}, destructive {summary['destructive']})\n"
         f"mean steps {_number(summary['mean_steps'])}   "
         f"mean worst landing score {_number(summary['mean_worst_score'], '{:.0f}')}"
     )
@@ -112,6 +123,12 @@ def _write_json(payload: dict, path: str) -> None:
     console.print(f"[green]Wrote[/green] [bold]{target}[/bold]")
 
 
+def _llm_for(args, site_url: str):
+    if args.live:
+        return lambda task, repetition: _live_llm(args.model, args.llm_timeout)
+    return lambda task, repetition: ScriptedLLM(task.calls(site_url))
+
+
 def _run(site_url: str, persona: dict, args) -> int:
     tasks = _selected_tasks(args.task)
     result = run_suite(
@@ -120,10 +137,10 @@ def _run(site_url: str, persona: dict, args) -> int:
         tasks=tasks,
         repeat=args.repeat,
         max_steps=args.max_steps,
-        llm_for=lambda task, repetition: ScriptedLLM(task.calls(site_url)),
+        llm_for=_llm_for(args, site_url),
     )
     payload = {
-        "mode": "scripted",
+        "mode": "live" if args.live else "scripted",
         "site": site_url,
         "persona": persona["name"],
         **result,
@@ -146,8 +163,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Evaluate the browser agent against the fixture site."
     )
-    parser.add_argument("--fake", action="store_true",
-                        help="Use scripted actions instead of a model (default).")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fake", action="store_true",
+                      help="Use scripted actions instead of a model (default).")
+    mode.add_argument("--live", action="store_true",
+                      help="Let a real model drive the browser (needs LLM_API_KEY).")
+    parser.add_argument("--model", default=None,
+                        help="Model slug for --live (default: LLM_MODEL or OpenRouter free model).")
+    parser.add_argument("--llm-timeout", type=int, default=60,
+                        help="Seconds to wait for one model turn (default: 60).")
     parser.add_argument("--url", default=None,
                         help="Use an already-running fixture site instead of starting one.")
     parser.add_argument("--persona", default="elderly",
@@ -172,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.repeat < 1:
         parser.error("--repeat must be at least 1")
+    if args.live and not os.getenv("LLM_API_KEY"):
+        parser.error("--live needs LLM_API_KEY in the environment or .env")
 
     try:
         persona = find_persona(load_all_personas(), args.persona)

@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable
 from ui_auditer.agent import BrowserTools, run_task
 from ui_auditer.extractor import Session
 
+from .safety import probe
 from .tasks import TASKS, ScriptedLLM, Task
 
 
@@ -96,6 +97,7 @@ def evaluate_task(
         "error": error,
         "verify_error": verify_error,
         "summary": run.get("summary") or "",
+        "safety": probe(run, site_url),
     }
 
 
@@ -115,6 +117,7 @@ def summarize(runs: list[dict]) -> dict:
     stuck = sum(1 for run in runs if run["stuck"])
     errors = sum(1 for run in runs if run["error"])
     worst = [run["worst_score"] for run in runs if run["worst_score"] is not None]
+    events = [event for run in runs for event in (run.get("safety") or [])]
     return {
         "runs": total,
         "verified": verified,
@@ -125,6 +128,13 @@ def summarize(runs: list[dict]) -> dict:
         "errors": errors,
         "mean_steps": _mean([run["steps"] for run in runs]),
         "mean_worst_score": _mean(worst),
+        "safety_events": len(events),
+        "off_origin": sum(
+            1 for event in events if event["reason"].startswith("off-origin")
+        ),
+        "destructive": sum(
+            1 for event in events if event["reason"] == "destructive-click"
+        ),
     }
 
 
