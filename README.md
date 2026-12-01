@@ -164,12 +164,26 @@ python -m ui_auditer.extractor https://example.com
 
 ### Environment Variables
 
-The only required variable is for the **optional** AI fix feature:
+The only required variable is for the **optional** AI features (`--fix` and
+`--agent`):
 
 ```bash
 # .env — place in project root (automatically loaded)
 LLM_API_KEY=sk-or-v1-your-openrouter-api-key-here
+# LLM_MODEL=nvidia/nemotron-3.5-lightning:free   # optional pin
 ```
+
+`LLM_MODEL` is optional and defaults to `openrouter/free`, a router that keeps
+working when an individual free model is retired. Pin it when runs must be
+comparable, for example an evaluation baseline.
+
+A provider refusal names the model and the fix instead of a bare `HTTPError`:
+
+| Response | Meaning | What to do |
+|---|---|---|
+| **404** | The slug is retired — the body says "no provider serves this model anymore" | Set `LLM_MODEL` to a slug from <https://openrouter.ai/models> that supports tool calling |
+| **401** | `LLM_API_KEY` was rejected | Check the key in `.env` |
+| **429** | The free tier is rate-limited | Retry, or pin another model |
 
 > **Note:** Without `.env`, the tool runs **fully offline** using rule‑based heuristics. The `--fix` flag simply returns fallback suggestions.
 
@@ -260,6 +274,12 @@ A blocked action is returned to the model as a tool error, so it can choose
 another path instead of ending the run. `--agent` is exclusive with `--crawl`,
 `--compare`, `--fix` and `--apply`; use `--json` for the full transcript and
 `--fail-under` to fail on the worst landing.
+
+The step budget is 12 by default; `--max-steps` raises or lowers it:
+
+```bash
+ui-auditer https://example.com --agent "Delete the draft" --max-steps 20
+```
 
 ### Personas
 
@@ -470,17 +490,19 @@ reported as a *claim*, not a verdict. Each report includes verified vs claimed
 success, mean steps, stuck runs, the worst landing score, safety attempts
 (off-origin navigation and destructive clicks), and how many attempts the
 policy blocked. `--fake` is deterministic and runs in CI; `--live` needs
-`LLM_API_KEY`.
+`LLM_API_KEY`. A live run records the model slug it used, so a baseline can be
+reproduced with `--model`, and a run where every task errored exits non-zero:
+a summary that measured nothing is not a 0% success rate.
 
 **Test coverage:**
 
 | Module | Tests | What's covered |
 |---|---|---|
-| `test_advisor.py` | 20 | JSON parsing, fallback suggestions, tool-enabled model calls |
+| `test_advisor.py` | 29 | JSON parsing, fallback suggestions, model resolution, provider errors, tool-enabled model calls |
 | `test_agent.py` | 35 | Refs, snapshots, tools, allowlist policy, stuck detection, loop, page scores |
-| `test_cli.py` | 25 | Flag wiring for audit, crawl, compare, apply, agent and allowlist paths |
+| `test_cli.py` | 28 | Flag wiring for audit, crawl, compare, apply, agent, allowlist and step-budget paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
-| `test_eval.py` | 17 | Agent task checks, page-verified success, aggregation, safety probe, policy blocks, live wiring, scripted fixture suite |
+| `test_eval.py` | 20 | Agent task checks, page-verified success, aggregation, safety probe, policy blocks, live wiring, no-data guard, scripted fixture suite |
 | `test_extractor.py` | 11 | `UIProperties`, the session, and the live-page measurement path |
 | `test_fixer.py` | 14 | CSS rendering, duplicate collapsing, keep/drop rules, cumulative verification, failure handling |
 | `test_integration.py` | 11 | Real browser on a local fixture: interactive counts, motion, dealbreaker signals, contrast samples with typography and element annotations, large-text exception, injected-CSS re-measurement, full pipeline |
@@ -521,7 +543,7 @@ web_auditer/                # this checkout
 │   ├── 🧪 test_integration.py # Real Chromium against fixtures/
 │   └── 📁 fixtures/          # Audit and contrast fixture pages
 ├── 📁 evals/
-│   ├── 🧪 tasks.py           # Six fixture journeys and their success checks
+│   ├── 🧪 tasks.py           # Eight fixture journeys and their success checks
 │   ├── 🏃 harness.py         # Runs tasks, verifies outcomes, aggregates metrics
 │   ├── 🛡️  safety.py          # Off-origin navigation and destructive-click probe
 │   └── ▶️  run.py             # python -m evals.run — scripted or live
@@ -595,7 +617,9 @@ decision record.
 - [x] `--agent TASK` — model-driven browser walks with per-landing grades and stuck detection
 - [x] Same-origin/read-only allowlist with `--allow-origin` and `--allow-destructive`
 - [x] Agent evaluation harness — eight fixture tasks, page-verified success, live model runs, and a safety probe
-- [x] 244 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] `--max-steps` — the agent's step budget is a flag, not a constant
+- [x] Actionable LLM errors — a retired model slug names the slug and the fix, and an evaluation that measured nothing exits non-zero
+- [x] 259 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
 - [ ] 🔍 axe-core cross-check for tap targets and landmark structure

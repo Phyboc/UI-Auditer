@@ -10,6 +10,77 @@ console = Console()
 
 load_dotenv()
 
+# Model access. OpenRouter retires free slugs without notice: a retired slug
+# answers HTTP 404 ("no provider serves this model anymore"), which is why the
+# default is the persistent free router rather than a dated model name. Pin
+# LLM_MODEL when runs must be comparable.
+CHAT_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_LLM_MODEL = "openrouter/free"
+
+
+class LLMRequestError(RuntimeError):
+    """The model provider refused the request for a reason the user can fix."""
+
+
+def resolve_model(model: str | None = None) -> str:
+    """Explicit argument, then LLM_MODEL, then the persistent free router."""
+    return model or os.getenv("LLM_MODEL") or DEFAULT_LLM_MODEL
+
+
+def _require_key() -> str:
+    key = os.getenv("LLM_API_KEY")
+    if not key:
+        raise ValueError("LLM_API_KEY must be set in the environment variables.")
+    return key
+
+
+def _error_detail(response) -> str:
+    """The provider's own explanation, kept to one readable line."""
+    try:
+        body = response.json()
+        message = (body.get("error") or {}).get("message") or body
+    except Exception:  # noqa: BLE001 - a non-JSON error body is still an error
+        message = (response.text or "").strip()
+    return str(message).replace("\n", " ")[:300]
+
+
+def _post_chat(payload: dict, timeout: int) -> dict:
+    """POST one chat completion, turning provider refusals into clear errors.
+
+    A retired slug and a model that cannot accept tools both arrive as HTTP
+    404, with nothing pointing at the slug. Naming the model and the fix here
+    is what stops a whole evaluation run from failing every task in a row with
+    a bare ``HTTPError``.
+    """
+    response = requests.post(
+        CHAT_ENDPOINT,
+        headers={
+            "Authorization": f"Bearer {_require_key()}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://github.com/Phyboc/UI-Auditer",
+        },
+        json=payload,
+        timeout=timeout,
+    )
+    model = payload.get("model")
+    if response.status_code == 404:
+        raise LLMRequestError(
+            f"OpenRouter refused model {model!r} (HTTP 404): {_error_detail(response)}. "
+            "Set LLM_MODEL to a slug from https://openrouter.ai/models that still "
+            "exists and supports tool calling."
+        )
+    if response.status_code == 401:
+        raise LLMRequestError(
+            "OpenRouter rejected LLM_API_KEY (HTTP 401). Check the key in .env."
+        )
+    if response.status_code == 429:
+        raise LLMRequestError(
+            f"OpenRouter rate-limited model {model!r} (HTTP 429): "
+            f"{_error_detail(response)}. Retry, or set LLM_MODEL to another model."
+        )
+    response.raise_for_status()
+    return response.json()
+
 
 def build_prompt(props: UIProperties, persona: dict, result: dict) -> str:
     return f"""You are a senior UI/UX engineer giving a code review.
@@ -55,57 +126,34 @@ def build_prompt(props: UIProperties, persona: dict, result: dict) -> str:
 
 
 def call_llm(prompt: str) -> str:
-    llm_api_key = os.getenv("LLM_API_KEY")
-    if not llm_api_key:
-        raise ValueError("LLM_API_KEY must be set in the environment variables.")
-
-    # Use LLM_MODEL from env, default to a known-working free model on OpenRouter
-    model = os.getenv("LLM_MODEL", "google/gemini-2.0-flash-exp:free")
-
-    response = requests.post(
-        "https://openrouter.ai/api/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {llm_api_key}",
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/Phyboc/UI-Auditer",
-        },
-        json={
-            "model": model,
+    body = _post_chat(
+        {
+            "model": resolve_model(),
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.3,
             "max_tokens": 1024,
         },
         timeout=30,
     )
-    response.raise_for_status()
-    return response.json()["choices"][0]["message"]["content"]
+    return body["choices"][0]["message"]["content"]
+
 
 def call_llm_tools(messages, tools: list[dict], *, model: str | None = None,
                    timeout: int = 60) -> dict:
     """One tool-enabled turn. Returns ``{"content", "tool_calls"}``.
 
     Sits beside ``call_llm`` rather than replacing it: ``call_llm`` answers with
-    JSON text and the fix pipeline (plus seventeen tests) depends on that.
+    JSON text and the fix pipeline (and its tests) depend on that.
 
     ``messages`` may be a plain prompt string or a full message list; the agent
     loop passes the list so the model sees its own previous tool calls.
     """
-    llm_api_key = os.getenv("LLM_API_KEY")
-    if not llm_api_key:
-        raise ValueError("LLM_API_KEY must be set in the environment variables.")
-
     if isinstance(messages, str):
         messages = [{"role": "user", "content": messages}]
 
-    response = requests.post(
-        "https://openrouter.ai/api/v1/chat/completions",
-        headers={
-            "Authorization": f"Bearer {llm_api_key}",
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/Phyboc/UI-Auditer",
-        },
-        json={
-            "model": model or os.getenv("LLM_MODEL", "google/gemini-2.0-flash-exp:free"),
+    body = _post_chat(
+        {
+            "model": resolve_model(model),
             "messages": messages,
             "tools": tools,
             "tool_choice": "auto",
@@ -114,8 +162,7 @@ def call_llm_tools(messages, tools: list[dict], *, model: str | None = None,
         },
         timeout=timeout,
     )
-    response.raise_for_status()
-    message = response.json()["choices"][0]["message"]
+    message = body["choices"][0]["message"]
     return {
         "content": message.get("content") or "",
         "tool_calls": _normalise_tool_calls(message.get("tool_calls") or []),

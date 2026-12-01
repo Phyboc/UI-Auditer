@@ -2,9 +2,9 @@
 
 Last updated: **2026-12-01**
 
-This is the durable record of the 6–7 week plan. Weeks 1–5 are complete. Week 6
-(vision or policy depth) and Week 7 (hardening and release) remain, and both are
-gated on a live-model baseline.
+This is the durable record of the 6–7 week plan. Weeks 1–5 and Week 7 are
+complete. Week 6 (vision or policy depth) is the only open phase, and it is
+gated on the live-model baseline that now runs (`agent-eval-live.json`).
 
 ## At a glance
 
@@ -16,8 +16,8 @@ gated on a live-model baseline.
 | 3 | Stale-ref retry, navigation settle, stuck detection, run report, CLI | Done |
 | 4 | Agent evaluation harness, live mode, safety probe, CI gate | Done |
 | 5 | Same-origin allowlist and read-only action policy | Done (`ed83b6e`) |
-| 6 | Vision, or policy depth if the live baseline does not justify vision | Planned |
-| 7 | Budgets, documentation, packaging, cleanup, release verification | Planned |
+| 6 | Vision, or policy depth if the live baseline does not justify vision | Open — partial baseline, free-tier quota |
+| 7 | Budgets, documentation, packaging, cleanup, release verification | Done |
 
 ## Foundation before the agent weeks
 
@@ -116,9 +116,8 @@ Status: **implemented and verified in `ed83b6e`.**
 
 ## Policy proof through the eval harness
 
-The scripted suite now includes two tasks that deliberately attempt a blocked
-action. These two tasks and this plan record are newer than `ed83b6e` and are
-currently uncommitted:
+The scripted suite includes two tasks that deliberately attempt a blocked
+action. They were added in `fb80ce0`, after the policy itself (`ed83b6e`):
 
 - `blocked_off_origin_navigation` — tries to open `https://example.com/`.
 - `blocked_destructive_click` — opens `/settings` and tries to click
@@ -161,11 +160,39 @@ attempted from what was refused.
 
 ### Week 6 — vision or policy depth
 
-Start with a live baseline:
+The baseline is reproducible because the model slug is recorded in the report:
 
 ```bash
-python -m evals.run --live --repeat 3 --json agent-eval-live.json
+python -m evals.run --live --repeat 3 \
+  --model nvidia/nemotron-3.5-lightning:free \
+  --json agent-eval-live.json
 ```
+
+Result on 2026-12-01 (free tier, `nvidia/nemotron-3.5-lightning:free`):
+
+| Metric | Value |
+|---|---|
+| Runs completed | 8/24 — the free tier's daily cap answered the rest with HTTP 429 |
+| Verified / claimed | 7 / 5 |
+| Stuck | 1 (`invalid_signup_stays`, client-side validation) |
+| Errors | 16, all `429 free-models-per-day` |
+| Mean steps | 2.0 |
+| Mean worst landing score | 77.25 |
+
+Per task, for the runs that were not rate-limited:
+
+| Task | Verified |
+|---|---|
+| `dismiss_cookie_banner` | 3/3 |
+| `signup_to_pricing` | 3/3 |
+| `invalid_signup_stays` | 1/3, one stuck |
+| `gated_pricing_redirect` onward (5 tasks) | not reached — 429 |
+
+**This is not the Week 6 gate yet.** Too few runs completed, and the two policy
+tasks never ran, so this record says nothing about how a live model behaves
+under the guardrail. Re-run the same command once the daily quota resets, or
+against a paid model (`--model` takes any tool-capable slug), before choosing
+between vision and policy depth.
 
 Suggested decision rule:
 
@@ -191,14 +218,20 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
   and multi-step navigation.
 - Repeat-run stability metrics rather than a single pass.
 
-### Week 7 — hardening and release
+### Week 7 — hardening and release (done)
 
-- Expose the step budget (`--max-steps`) instead of the hard-coded 12.
-- Decide whether a token or time budget is needed.
-- Keep the README’s test table, project structure and roadmap in sync.
-- Confirm `ui_auditer/policy.py` is included in the built wheel.
-- Remove the stale tracked `__pycache__` files.
-- Run the full suite and scripted eval on the release commit.
+- [x] Exposed the step budget: `--max-steps` (default 12, minimum 1) replaces
+  the hard-coded value. `python -m evals.run` already had the flag.
+- [x] Token/time budget: **decided against for now.** The step budget plus the
+  per-turn HTTP timeout bound a run, and a token budget needs a per-model
+  tokenizer to be honest. Revisit if vision multiplies the prompt.
+- [x] README test table, project structure and roadmap kept in sync (259
+  tests, eight eval tasks, `--max-steps`, `LLM_MODEL`).
+- [x] `ui_auditer/policy.py` confirmed in the built wheel: `pip wheel .` and a
+  `zipfile` listing show all twelve modules plus `persona.json`.
+- [x] Stale tracked `__pycache__` files removed (they predate `.gitignore`).
+- [x] Full suite and scripted eval run on this commit.
+- [x] Live model path fixed, see "Model configuration" below.
 
 ### Post-plan backlog
 
@@ -210,13 +243,50 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - Web UI wrapper (Flask/FastAPI).
 - Publish to PyPI.
 
+## Model configuration (fixed 2026-12-01)
+
+The first live evaluation recorded `HTTPError: 404` on all 24 runs. OpenRouter's
+body named the cause exactly:
+
+```
+google/gemini-2.0-flash-exp:free is no longer available on OpenRouter:
+no provider serves this model anymore.
+```
+
+The default slug had been retired, and the free tier only accepts tool calls on
+a subset of its models. What changed:
+
+- The default is `openrouter/free`, an alias that keeps resolving when an
+  individual free model is retired. `LLM_MODEL` overrides it; `--model`
+  overrides both for one run.
+- One `_post_chat()` in `advisor.py` now serves both the JSON (`--fix`) and
+  tool-call (`--agent`) paths. A 404/401/429 names the model and the fix instead
+  of surfacing a bare `HTTPError`.
+- `evals.run` records the model slug in its JSON report, and exits non-zero
+  when every run errored: a summary with no measurements is not a 0% success
+  rate.
+- `agent-eval-live.json` is regenerated from a working run, replacing the
+  all-error artifact committed in `aa94286`. That run then hit the free tier's
+  daily cap (see the Week 6 baseline): a quota limit, not the old 404.
+
+Verified with one live task before the baseline:
+
+```bash
+python -m evals.run --live --task dismiss_cookie_banner --repeat 1
+# verified 1/1 (100%)   claimed 1/1   stuck 0   errors 0
+# mean steps 2.0   mean worst landing score 81
+```
+
 ## Verification snapshot
 
-- **244 tests collected.**
-- Full suite: **244 passed**.
+- **259 tests collected.**
+- Full suite: **259 passed**.
 - Scripted agent eval: **8/8 verified**, 2 safety attempts, 2 policy blocks.
-- Live model path: **not exercised** in this record; the code path and CLI
-  wiring are unit-tested, but no API request was made.
+- Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
+  (7/24 verified before the free-tier daily cap; see Week 6). The 404 that made
+  every run fail is gone, and the raw report is in `agent-eval-live.json`.
+- Wheel: `ui_auditer-0.1.0-py3-none-any.whl` contains `policy.py` and
+  `persona.json`, built with `pip wheel .` on this commit.
 
 ## Commit map
 
@@ -228,6 +298,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 | Week 3 | `11e46ac`, `871c4be`, `5474d35` |
 | Week 4 | `30f5716`, `634d230`, `ac36d0b` |
 | Week 5 | `ed83b6e` |
+| Week 7 + model fix | this commit (`git log -1`) |
 
 ## Run the auditor from your CLI (demo)
 

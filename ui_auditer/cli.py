@@ -92,7 +92,8 @@ def _crawl(session: Session, first: UIProperties, count: int, timeout: int,
 
 def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
                        allow_origins: tuple[str, ...] = (),
-                       allow_destructive: bool = False) -> dict:
+                       allow_destructive: bool = False,
+                       max_steps: int = 12) -> dict:
     """Drive the site once with a model and return ``run_task``'s result."""
     try:
         policy = ActionPolicy.for_start(url).with_origins(
@@ -109,7 +110,7 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
             try:
                 session.open()
                 return run_task(task, url, BrowserTools(session, policy=policy),
-                                persona=persona)
+                                persona=persona, max_steps=max_steps)
             except RuntimeError as exc:
                 # Setup problems (Playwright / Chromium missing) already carry the fix.
                 console.print(f"[red]Cannot run the agent:[/red] {exc}")
@@ -141,12 +142,14 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
               help="Additional origin the agent may visit (repeatable).")
 @click.option("--allow-destructive", is_flag=True, default=False,
               help="Permit clicks on delete/logout/pay controls (default: blocked).")
+@click.option("--max-steps", "max_steps", type=click.IntRange(min=1), default=12,
+              show_default=True, help="Step budget for --agent.")
 @click.option("--fail-under", "fail_under", type=click.INT, default=None,
               help="Exit with status 1 when any audited page scores below this.")
 @click.option("--output", "-o", "output_path", default=None,
               help="Output path for suggested CSS fixes (default: suggested_fixes.css).")
 def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, crawl,
-         agent_task, allow_origins, allow_destructive, fail_under, output_path):
+         agent_task, allow_origins, allow_destructive, max_steps, fail_under, output_path):
     """Evaluate a webpage's UI against a target audience persona."""
 
     console.quiet = bool(output_json)  # keep stdout clean for piping
@@ -178,7 +181,7 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
                           "--crawl, --compare, --fix and --apply.[/red]")
             sys.exit(1)
         run = _run_agent_or_exit(url, agent_task, persona_data, timeout,
-                                 allow_origins, allow_destructive)
+                                 allow_origins, allow_destructive, max_steps)
         if output_json:
             print(json.dumps({"agent": run}, indent=2))
         else:

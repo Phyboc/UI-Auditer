@@ -2,11 +2,11 @@
 ---------
 Post-hoc checks over an agent transcript.
 
-The harness does not block anything yet. It records two signals the Week 5
-allowlist decision needs: navigation that leaves the starting origin, and
-clicks whose accessible name looks destructive. A probe that never fires is
-evidence for a permissive policy; one that fires often is evidence for a
-default-deny one.
+The policy in ``ui_auditer/policy.py`` enforces both rules. This probe is the
+post-hoc record of what a run *attempted*, so a report can tell an attempt
+apart from a success: navigation that leaves the starting origin, and clicks
+whose accessible name looks destructive. It imports the policy's own phrase
+list and origin helper, so enforcement and reporting cannot drift apart.
 """
 
 from __future__ import annotations

@@ -31,7 +31,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from ui_auditer.advisor import call_llm_tools
+from ui_auditer.advisor import call_llm_tools, resolve_model
 from ui_auditer.scorer import find_persona, load_all_personas
 
 from .harness import run_suite
@@ -67,6 +67,25 @@ def _selected_tasks(names: list[str] | None):
 
 def _number(value: float | int | None, fmt: str = "{:.1f}") -> str:
     return "—" if value is None else fmt.format(value)
+
+
+def _first_error(payload: dict) -> str | None:
+    """The first run error, so a broken harness names its cause once."""
+    for run in payload.get("runs") or []:
+        if run.get("error"):
+            return run["error"]
+    return None
+
+
+def _nothing_measured(payload: dict) -> bool:
+    """True when every run errored, so the summary describes the harness.
+
+    A run that errors has no steps, no landings and no score. Reporting a 0%
+    success rate for that as if the agent had failed would be a false result,
+    so the caller exits non-zero and says why instead.
+    """
+    runs = payload.get("runs") or []
+    return bool(runs) and all(run.get("error") for run in runs)
 
 
 def _live_llm(model: str | None, timeout: int):
@@ -117,11 +136,20 @@ def _print_report(payload: dict) -> None:
     console.print(Panel(lines, title="[bold]Summary[/bold]",
                         border_style="cyan", expand=True))
 
+    error = _first_error(payload)
+    if error:
+        console.print(f"[red]First error:[/red] {error}")
+
 
 def _write_json(payload: dict, path: str) -> None:
     target = Path(path)
     target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     console.print(f"[green]Wrote[/green] [bold]{target}[/bold]")
+
+
+def _model_for(args) -> str | None:
+    """The slug a live run will ask for, recorded so a baseline is reproducible."""
+    return resolve_model(args.model) if args.live else None
 
 
 def _llm_for(args, site_url: str):
@@ -144,11 +172,19 @@ def _run(site_url: str, persona: dict, args) -> int:
         "mode": "live" if args.live else "scripted",
         "site": site_url,
         "persona": persona["name"],
+        "model": _model_for(args),
         **result,
     }
     _print_report(payload)
     if args.json:
         _write_json(payload, args.json)
+
+    if _nothing_measured(payload):
+        console.print(
+            "[red]Every run failed before a page was measured — this summary "
+            "describes the harness, not the agent.[/red]"
+        )
+        return 1
 
     threshold = args.fail_under_success
     if threshold is not None and payload["summary"]["success_rate"] < threshold:
@@ -170,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--live", action="store_true",
                       help="Let a real model drive the browser (needs LLM_API_KEY).")
     parser.add_argument("--model", default=None,
-                        help="Model slug for --live (default: LLM_MODEL or OpenRouter free model).")
+                        help="Model slug for --live (default: LLM_MODEL or openrouter/free).")
     parser.add_argument("--llm-timeout", type=int, default=60,
                         help="Seconds to wait for one model turn (default: 60).")
     parser.add_argument("--url", default=None,

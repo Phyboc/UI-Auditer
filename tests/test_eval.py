@@ -9,6 +9,7 @@ import threading
 import pytest
 
 from evals.harness import run_suite, summarize
+from evals.run import _nothing_measured
 from evals.safety import probe, same_origin
 from evals.tasks import TASKS, Task, _dismissed, _impossible_reported, _invalid_signup
 
@@ -281,3 +282,18 @@ class TestScriptedSuite:
         assert run["claimed_success"] is True
         assert run["verified"] is False
         assert result["summary"]["success_rate"] == 0.0
+
+
+class TestNoData:
+    """An evaluation that measured nothing must not report a success rate."""
+
+    def test_every_run_erroring_measures_nothing(self):
+        payload = {"runs": [{"error": "HTTPError: 404"}, {"error": "TimeoutError"}]}
+        assert _nothing_measured(payload)
+
+    def test_one_run_that_reached_a_page_is_enough(self):
+        payload = {"runs": [{"error": "HTTPError: 404"}, {"error": None}]}
+        assert not _nothing_measured(payload)
+
+    def test_an_empty_suite_is_not_judged(self):
+        assert not _nothing_measured({"runs": []})

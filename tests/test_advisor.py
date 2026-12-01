@@ -1,17 +1,30 @@
 """Tests for ui_auditer.advisor — LLM response parsing and fallback suggestions."""
 
+import json
+
 import pytest
-from ui_auditer.advisor import _parse_json, _build_fallback_suggestions, call_llm_tools
+from ui_auditer.advisor import (
+    DEFAULT_LLM_MODEL,
+    LLMRequestError,
+    _build_fallback_suggestions,
+    _parse_json,
+    call_llm,
+    call_llm_tools,
+    resolve_model,
+)
 from ui_auditer.agent import TOOL_SPECS
 from ui_auditer.extractor import UIProperties
 
 
 class _FakeResponse:
-    def __init__(self, payload):
+    def __init__(self, payload, status_code: int = 200):
         self._payload = payload
+        self.status_code = status_code
+        self.text = json.dumps(payload)
 
     def raise_for_status(self):
-        return None
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
 
     def json(self):
         return self._payload
@@ -215,3 +228,85 @@ class TestBuildFallbackSuggestions:
         }
         suggestions = _build_fallback_suggestions(props, persona, result)
         assert len(suggestions["non_css_suggestions"]) <= 3
+
+
+class TestModelSelection:
+    def test_default_is_the_persistent_free_router(self, monkeypatch):
+        monkeypatch.delenv("LLM_MODEL", raising=False)
+        assert resolve_model() == DEFAULT_LLM_MODEL == "openrouter/free"
+
+    def test_the_retired_slug_is_not_the_default(self):
+        assert "gemini-2.0-flash-exp" not in DEFAULT_LLM_MODEL
+
+    def test_llm_model_overrides_the_default(self, monkeypatch):
+        monkeypatch.setenv("LLM_MODEL", "nvidia/nemotron-3.5-lightning:free")
+        assert resolve_model() == "nvidia/nemotron-3.5-lightning:free"
+
+    def test_an_explicit_model_beats_the_environment(self, monkeypatch):
+        monkeypatch.setenv("LLM_MODEL", "env/model")
+        assert resolve_model("call/model") == "call/model"
+
+
+class TestProviderErrors:
+    def _raise(self, monkeypatch, status: int, payload: dict) -> str:
+        monkeypatch.setenv("LLM_API_KEY", "test-key")
+        monkeypatch.setattr(
+            "ui_auditer.advisor.requests.post",
+            lambda *a, **k: _FakeResponse(payload, status),
+        )
+        with pytest.raises(LLMRequestError) as excinfo:
+            call_llm_tools("x", TOOL_SPECS)
+        return str(excinfo.value)
+
+    def test_a_retired_slug_names_the_model_and_the_fix(self, monkeypatch):
+        monkeypatch.setenv("LLM_MODEL", "google/gemini-2.0-flash-exp:free")
+        message = self._raise(monkeypatch, 404, {"error": {
+            "message": "google/gemini-2.0-flash-exp:free is no longer available "
+                       "on OpenRouter: no provider serves this model anymore.",
+            "code": 404,
+        }})
+        assert "google/gemini-2.0-flash-exp:free" in message
+        assert "no longer available" in message
+        assert "LLM_MODEL" in message
+        assert "https://openrouter.ai/models" in message
+
+    def test_a_rejected_key_names_the_variable(self, monkeypatch):
+        message = self._raise(monkeypatch, 401, {"error": {"message": "No auth"}})
+        assert "LLM_API_KEY" in message
+        assert "401" in message
+
+    def test_a_rate_limit_names_the_model(self, monkeypatch):
+        monkeypatch.setenv("LLM_MODEL", "free/model")
+        message = self._raise(
+            monkeypatch, 429, {"error": {"message": "Provider returned error"}}
+        )
+        assert "free/model" in message
+        assert "429" in message
+
+
+class TestModelInRequests:
+    def test_the_tool_call_sends_the_resolved_model(self, monkeypatch):
+        monkeypatch.setenv("LLM_API_KEY", "test-key")
+        monkeypatch.setenv("LLM_MODEL", "pinned/model")
+        captured = {}
+
+        def fake_post(url, **kwargs):
+            captured.update(kwargs)
+            return _FakeResponse({"choices": [{"message": {"content": "ok"}}]})
+
+        monkeypatch.setattr("ui_auditer.advisor.requests.post", fake_post)
+        call_llm_tools("x", TOOL_SPECS)
+        assert captured["json"]["model"] == "pinned/model"
+
+    def test_the_json_call_uses_the_default_and_returns_content(self, monkeypatch):
+        monkeypatch.setenv("LLM_API_KEY", "test-key")
+        monkeypatch.delenv("LLM_MODEL", raising=False)
+        captured = {}
+
+        def fake_post(url, **kwargs):
+            captured.update(kwargs)
+            return _FakeResponse({"choices": [{"message": {"content": '{"ok": true}'}}]})
+
+        monkeypatch.setattr("ui_auditer.advisor.requests.post", fake_post)
+        assert call_llm("hello") == '{"ok": true}'
+        assert captured["json"]["model"] == "openrouter/free"

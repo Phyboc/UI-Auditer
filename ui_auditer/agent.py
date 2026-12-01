@@ -16,8 +16,9 @@ Three layers, each usable on its own:
 Week 1 is the loop. Week 2 grades every page the agent lands on, so
 ``run_task`` can report a score per landing alongside the transcript. Week 3
 adds ``StuckWatcher``: a model that loops is stopped and named instead of
-burning the rest of the budget. Still not here: allowlists and vision — the
-eval harness decides whether they are needed.
+burning the rest of the budget. Week 5 adds the ``ActionPolicy`` guardrail from
+``policy.py``: same-origin navigation and a read-only click policy. Vision is
+still absent — the evaluation harness decides whether it is needed.
 """
 
 from __future__ import annotations

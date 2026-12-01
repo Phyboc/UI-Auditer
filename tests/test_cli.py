@@ -327,6 +327,21 @@ class TestAgent:
         run = _run("example.com", "--json", "--agent", "sign up", "--fail-under", "50")
         assert run.exit_code == 1
 
+    def test_max_steps_reaches_the_runner(self, agent_run):
+        calls, _ = agent_run
+        _run("example.com", "--agent", "sign up", "--max-steps", "5")
+        assert calls[0]["kwargs"]["max_steps"] == 5
+
+    def test_max_steps_defaults_to_twelve(self, agent_run):
+        calls, _ = agent_run
+        _run("example.com", "--agent", "sign up")
+        assert calls[0]["kwargs"]["max_steps"] == 12
+
+    def test_max_steps_must_be_positive(self, agent_run):
+        calls, _ = agent_run
+        assert _run("example.com", "--agent", "sign up", "--max-steps", "0").exit_code == 2
+        assert calls == []
+
 
 class TestExitCodes:
     def test_fail_under_too_high_exits_one(self, extracted):
