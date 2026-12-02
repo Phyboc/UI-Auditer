@@ -225,7 +225,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Token/time budget: **decided against for now.** The step budget plus the
   per-turn HTTP timeout bound a run, and a token budget needs a per-model
   tokenizer to be honest. Revisit if vision multiplies the prompt.
-- [x] README test table, project structure and roadmap kept in sync (259
+- [x] README test table, project structure and roadmap kept in sync (263
   tests, eight eval tasks, `--max-steps`, `LLM_MODEL`).
 - [x] `ui_auditer/policy.py` confirmed in the built wheel: `pip wheel .` and a
   `zipfile` listing show all twelve modules plus `persona.json`.
@@ -279,8 +279,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **259 tests collected.**
-- Full suite: **259 passed**.
+- **263 tests collected.**
+- Full suite: **263 passed**.
 - Scripted agent eval: **8/8 verified**, 2 safety attempts, 2 policy blocks.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
   (7/24 verified before the free-tier daily cap; see Week 6). The 404 that made

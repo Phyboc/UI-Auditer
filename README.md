@@ -499,7 +499,7 @@ a summary that measured nothing is not a 0% success rate.
 | Module | Tests | What's covered |
 |---|---|---|
 | `test_advisor.py` | 29 | JSON parsing, fallback suggestions, model resolution, provider errors, tool-enabled model calls |
-| `test_agent.py` | 35 | Refs, snapshots, tools, allowlist policy, stuck detection, loop, page scores |
+| `test_agent.py` | 39 | Refs, snapshots, tools, allowlist policy, stuck detection, silent-turn recovery, loop, page scores |
 | `test_cli.py` | 28 | Flag wiring for audit, crawl, compare, apply, agent, allowlist and step-budget paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
 | `test_eval.py` | 20 | Agent task checks, page-verified success, aggregation, safety probe, policy blocks, live wiring, no-data guard, scripted fixture suite |
@@ -619,7 +619,7 @@ decision record.
 - [x] Agent evaluation harness — eight fixture tasks, page-verified success, live model runs, and a safety probe
 - [x] `--max-steps` — the agent's step budget is a flag, not a constant
 - [x] Actionable LLM errors — a retired model slug names the slug and the fix, and an evaluation that measured nothing exits non-zero
-- [x] 259 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 263 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
 - [ ] 🔍 axe-core cross-check for tap targets and landmark structure
