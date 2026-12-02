@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🎯 UI‑Auditer
+# UI‑Auditer
 
 ### *Real‑world UI review for real audiences*
 
@@ -12,7 +12,7 @@
 
 ---
 
-> **Evaluate any webpage's UI against your target audience — and get a scored report with actionable fixes.**  
+> **Evaluate any webpage's UI against your target audience — and get a scored report with actionable fixes.**\
 > No UX researcher required. No static HTML parsing. Just a real browser, heuristic scoring, and optional AI‑generated CSS suggestions.
 
 <br />
@@ -21,34 +21,34 @@
 
 ---
 
-## 📋 Table of Contents
+## Table of Contents
 
-- [Overview](#-overview)
-- [Key Features](#-key-features)
-- [Architecture & Tech Stack](#-architecture--tech-stack)
-- [Getting Started](#-getting-started)
+- [Overview](#overview)
+- [Key Features](#key-features)
+- [Architecture & Tech Stack](#architecture--tech-stack)
+- [Getting Started](#getting-started)
   - [Prerequisites](#prerequisites)
   - [Installation](#installation)
   - [Environment Variables](#environment-variables)
-- [Usage](#-usage)
+- [Usage](#usage)
   - [Basic Audit](#basic-audit)
   - [Agent-Driven Audit](#agent-driven-audit)
   - [Personas](#personas)
   - [AI‑Powered Fix Suggestions](#ai-powered-fix-suggestions)
   - [Custom Output Path](#custom-output-path)
   - [JSON Output](#json-output)
-- [Scoring Dimensions](#-scoring-dimensions)
-- [Measurement & Limitations](#-measurement--limitations)
-- [Testing](#-testing)
-- [Project Structure](#-project-structure)
-- [Pipeline](#-pipeline)
-- [Roadmap](#-roadmap)
-- [Contributing](#-contributing)
-- [License](#-license)
+- [Scoring Dimensions](#scoring-dimensions)
+- [Measurement & Limitations](#measurement--limitations)
+- [Testing](#testing)
+- [Project Structure](#project-structure)
+- [Pipeline](#pipeline)
+- [Roadmap](#roadmap)
+- [Contributing](#contributing)
+- [License](#license)
 
 ---
 
-## 📖 Overview
+## Overview
 
 **UI‑Auditer** is a developer‑friendly CLI tool that bridges the gap between shipping code and knowing whether it *feels right* for your users. Point it at any URL — local dev server, staging, or production — tell it who your audience is, and get back a scored, dimension‑by‑dimension report with specific recommendations.
 
@@ -56,24 +56,24 @@ Behind the scenes, it launches a **headless Chromium browser** (via Playwright) 
 
 ---
 
-## ✨ Key Features
+## Key Features
 
 | Capability | Description |
 |---|---|
-| 🖥️ **Real Browser Rendering** | Full Playwright‑powered Chromium — not static HTML parsing. Sees what users see. |
-| 🧠 **Audience Personas** | 5 built‑in, literature-informed personas (Gen‑Z, Elderly, Corporate, Minimalist, Neurodivergent) — each with unique preferences & dealbreakers. |
-| 📊 **Multi-Dimension Scoring** | Colour scheme (including measured contrast), typography, visual density, motion, and interactivity — with an overall letter grade (A–F). |
-| 🎨 **Measured Contrast** | WCAG 2.1 ratios from real text/background pairs, checked against each persona's `min_contrast_ratio`. |
-| 🚩 **Dealbreaker System** | Audience‑specific red flags that instantly penalise the score (e.g., auto‑playing video for neurodivergent users). |
-| 🎨 **Beautiful Terminal Reports** | Rich‑powered tables, color bars, and responsive layouts — looks great in any terminal width. |
-| 🤖 **AI‑Generated CSS Fixes** | Pass `--fix` to get audience‑aware CSS suggestions from an LLM (OpenRouter), saved to a CSS file. |
-| 🔌 **CI‑Friendly JSON Output** | `--json` flag dumps structured data for piping, automation, or dashboards (Rich output suppressed). |
-| 📦 **pip‑installable** | Install globally with `pip install .` — get a `ui-auditer` command available everywhere. |
-| ⚡ **Offline‑First** | Base scoring is fully rule‑based — no API keys needed for core functionality. |
+| **Real Browser Rendering** | Full Playwright‑powered Chromium — not static HTML parsing. Sees what users see. |
+| **Audience Personas** | 5 built‑in, literature-informed personas (Gen‑Z, Elderly, Corporate, Minimalist, Neurodivergent) — each with unique preferences & dealbreakers. |
+| **Multi-Dimension Scoring** | Colour scheme (including measured contrast), typography, visual density, motion, and interactivity — with an overall letter grade (A–F). |
+| **Measured Contrast** | WCAG 2.1 ratios from real text/background pairs, checked against each persona's `min_contrast_ratio`. |
+| **Dealbreaker System** | Audience‑specific red flags that instantly penalise the score (e.g., auto‑playing video for neurodivergent users). |
+| **Beautiful Terminal Reports** | Rich‑powered tables, color bars, and responsive layouts — looks great in any terminal width. |
+| **AI‑Generated CSS Fixes** | Pass `--fix` to get audience‑aware CSS suggestions from an LLM (OpenRouter), saved to a CSS file. |
+| **CI‑Friendly JSON Output** | `--json` flag dumps structured data for piping, automation, or dashboards (Rich output suppressed). |
+| **pip‑installable** | Install globally with `pip install .` — get a `ui-auditer` command available everywhere. |
+| **Offline‑First** | Base scoring is fully rule‑based — no API keys needed for core functionality. |
 
 ---
 
-## 🏗 Architecture & Tech Stack
+## Architecture & Tech Stack
 
 ```
 ┌─────────────┐    ┌──────────────┐    ┌────────────┐    ┌──────────────┐
@@ -103,7 +103,7 @@ Behind the scenes, it launches a **headless Chromium browser** (via Playwright) 
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
 
@@ -189,7 +189,7 @@ A provider refusal names the model and the fix instead of a bare `HTTPError`:
 
 ---
 
-## 💻 Usage
+## Usage
 
 ### Basic Audit
 
@@ -304,11 +304,11 @@ ui-auditer https://example.com --agent "Delete the draft" --max-steps 20
 
 | Slug | Audience | Color Scheme | Font Range | Density | Animations | Min contrast |
 |---|---|---|---|---|---|---|
-| `gen_z` | Gen‑Z Tech Early Adopter | Dark mode preferred | 12–16px | High | ✅ Wants them | 4.5:1 |
-| `elderly` | Elderly Digital Novice | Light mode preferred | 16–24px | Low | ❌ Avoid | 7.0:1 |
-| `corporate` | Corporate Power User | Neutral / system | 11–14px | High | ❌ Avoid | 4.5:1 |
-| `minimalist` | Minimalist Creative | Monochromatic | 13–18px | Very Low | ✅ Subtle | 4.5:1 |
-| `neurodivergent` | Neurodivergent Focus Optimizer | Pastel / low‑stim | 13–16px | Moderate | ❌ Avoid | 5.0:1 |
+| `gen_z` | Gen‑Z Tech Early Adopter | Dark mode preferred | 12–16px | High | Yes | 4.5:1 |
+| `elderly` | Elderly Digital Novice | Light mode preferred | 16–24px | Low | No | 7.0:1 |
+| `corporate` | Corporate Power User | Neutral / system | 11–14px | High | No | 4.5:1 |
+| `minimalist` | Minimalist Creative | Monochromatic | 13–18px | Very Low | Subtle | 4.5:1 |
+| `neurodivergent` | Neurodivergent Focus Optimizer | Pastel / low‑stim | 13–16px | Moderate | No | 5.0:1 |
 
 Each persona includes **dealbreakers** — patterns that tank the score (e.g., auto‑playing videos for neurodivergent users, excessive whitespace for corporate).
 
@@ -400,16 +400,16 @@ Example output (trimmed — `fixes` is `null` unless `--fix` is passed):
 
 ---
 
-## 📊 Scoring Dimensions
+## Scoring Dimensions
 
 | Dimension | Weight | What's Checked |
 |---|---|---|
-| 🎨 **Color Scheme** | Equal | Dark/light mode match **plus measured WCAG 2.1 contrast** against the persona's `min_contrast_ratio` |
-| 🔤 **Typography** | Equal | Font sizes against persona min/max, weighted by visible character count |
-| 📐 **Visual Density** | Equal | Text-node area / page area vs expected density (very_low → high), capped at 1.0 |
-| 🌀 **Motion** | Equal | Running and keyframe animations vs persona preference; hover transitions are ignored |
-| 🔘 **Interactivity** | Equal | Button + link + form-control count vs expected interface complexity (`interaction_density`) |
-| 🚩 **Dealbreakers** | Penalty | Each triggered dealbreaker docks **5 points**. Only signals the rendered page can expose are used — see below |
+| **Color Scheme** | Equal | Dark/light mode match **plus measured WCAG 2.1 contrast** against the persona's `min_contrast_ratio` |
+| **Typography** | Equal | Font sizes against persona min/max, weighted by visible character count |
+| **Visual Density** | Equal | Text-node area / page area vs expected density (very_low → high), capped at 1.0 |
+| **Motion** | Equal | Running and keyframe animations vs persona preference; hover transitions are ignored |
+| **Interactivity** | Equal | Button + link + form-control count vs expected interface complexity (`interaction_density`) |
+| **Dealbreakers** | Penalty | Each triggered dealbreaker docks **5 points**. Only signals the rendered page can expose are used — see below |
 
 The final score is the **average of the five dimension scores** (20% each, 0–100) mapped to a letter grade:
 
@@ -447,7 +447,7 @@ light page at 20/100 for a dark-mode persona, so a dealbreaker charged the same 
 
 ---
 
-## 📏 Measurement & Limitations
+## Measurement & Limitations
 
 Every dimension is computed from the rendered page rather than estimated from the HTML:
 
@@ -508,7 +508,7 @@ is no CLI flag, because `--crawl`, `--compare`, `--fix --apply` and the agent
 each score pages and a weight applied to some paths but not others would be
 worse than none.
 
-## 🧪 Testing
+## Testing
 
 ```bash
 # Install dev dependencies
@@ -574,55 +574,58 @@ a summary that measured nothing is not a 0% success rate.
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```
-web_auditer/                # this checkout
-├── 📄 pyproject.toml         # Package config, dependencies, CLI entry point
-├── 📁 ui_auditer/
-│   ├── 📦 __init__.py        # Package init (version)
-│   ├── 🚀 __main__.py        # python -m ui_auditer support
-│   ├── ⚙️  cli.py             # Entry point — Click commands, pipeline orchestration
-│   ├── 🌐 extractor.py       # Playwright browser engine — renders pages & extracts computed styles
-│   ├── 🤖 agent.py           # Model-driven browser agent — refs, tools, page scores
-│   ├── 🛡️  policy.py          # Same-origin allowlist and read-only click policy
-│   ├── 📜 _MEASURE_JS.py     # Injected measurement script shared by audit and agent
-│   ├── 🎨 contrast.py        # WCAG 2.1 colour parsing, luminance and contrast ratios
-│   ├── ♿ a11y.py            # Tap-target minimum and landmark structure findings
-│   ├── 📊 scorer.py          # Heuristic engine — scores properties against persona rules
-│   ├── 📐 calibration.py     # Fits dimension weights and the dealbreaker penalty to ratings
-│   ├── 📄 reporter.py        # Rich terminal renderer — tables, panels, colour bars
-│   ├── 🤖 advisor.py         # LLM advisor — generates CSS fix suggestions & writes to file
-│   ├── ✅ fixer.py           # Closed-loop verification — re-renders each rule, keeps what helps
-│   └── 👤 persona.json       # 5 audience personas with preferences & dealbreakers
-├── 📁 tests/
-│   ├── 📦 __init__.py
-│   ├── 🔧 conftest.py        # Shared test fixtures
-│   ├── 🧪 test_scorer.py     # Scoring rules, contrast blending, dealbreakers
-│   ├── 🧪 test_calibration.py # Weight fitting, metrics, held-out refits
-│   ├── 🧪 test_contrast.py   # WCAG luminance and ratio maths
-│   ├── 🧪 test_a11y.py       # Tap-target minimum and landmark findings
-│   ├── 🧪 test_extractor.py  # UIProperties dataclass
-│   ├── 🧪 test_advisor.py    # LLM advisor parsing and CSS output
-│   ├── 🧪 test_fixer.py      # Closed-loop keep/drop logic
-│   ├── 🧪 test_cli.py        # CLI flags with a stubbed extractor
-│   ├── 🧪 test_eval.py       # Agent evaluation harness
-│   ├── 🧪 test_integration.py # Real Chromium against fixtures/
-│   └── 📁 fixtures/          # Audit and contrast fixture pages
-├── 📁 evals/
-│   ├── 🧪 tasks.py           # Eleven fixture journeys and their success checks
-│   ├── 🏃 harness.py         # Runs tasks, verifies outcomes, aggregates metrics
-│   ├── 🛡️  safety.py          # Off-origin navigation and destructive-click probe
-│   └── ▶️  run.py             # python -m evals.run — scripted or live
-├── 📁 scripts/
-│   ├── 🔍 axe_crosscheck.py  # Contrast maths vs axe-core
-│   ├── 📐 calibrate.py       # Fits the weights to a human ratings file
-│   └── 📊 distribution.py    # Before/after scores over live pages
-├── 📁 .github/workflows/     # ui-audit.yml — scheduled + on-demand audit
-├── 📄 PLAN.md                # Week-by-week plan, policy proof and decisions
-├── 🔒 .env                   # API keys (gitignored)
-├── 🔒 .gitignore
-└── 📖 README.md              # You are here ✨
+web_auditer/                 # this checkout
+├── pyproject.toml           # Package config, dependencies, CLI entry point
+├── ui_auditer/
+│   ├── __init__.py          # Package init (version)
+│   ├── __main__.py          # python -m ui_auditer support
+│   ├── cli.py               # Entry point — Click commands, pipeline orchestration
+│   ├── extractor.py         # Playwright browser engine — renders pages & extracts computed styles
+│   ├── agent.py             # Model-driven browser agent — refs, tools, page scores
+│   ├── policy.py            # Same-origin allowlist and read-only click policy
+│   ├── _MEASURE_JS.py       # Injected measurement script shared by audit and agent
+│   ├── contrast.py          # WCAG 2.1 colour parsing, luminance and contrast ratios
+│   ├── a11y.py              # Tap-target minimum and landmark structure findings
+│   ├── scorer.py            # Heuristic engine — scores properties against persona rules
+│   ├── calibration.py       # Fits dimension weights and the dealbreaker penalty to ratings
+│   ├── reporter.py          # Rich terminal renderer — tables, panels, colour bars
+│   ├── advisor.py           # LLM advisor — generates CSS fix suggestions & writes to file
+│   ├── fixer.py             # Closed-loop verification — re-renders each rule, keeps what helps
+│   └── persona.json         # 5 audience personas with preferences & dealbreakers
+├── tests/
+│   ├── __init__.py
+│   ├── conftest.py          # Shared test fixtures
+│   ├── test_scorer.py       # Scoring rules, contrast blending, dealbreakers
+│   ├── test_calibration.py  # Weight fitting, metrics, held-out refits
+│   ├── test_contrast.py     # WCAG luminance and ratio maths
+│   ├── test_a11y.py         # Tap-target minimum and landmark findings
+│   ├── test_extractor.py    # UIProperties dataclass
+│   ├── test_advisor.py      # LLM advisor parsing and CSS output
+│   ├── test_fixer.py        # Closed-loop keep/drop logic
+│   ├── test_cli.py          # CLI flags with a stubbed extractor
+│   ├── test_eval.py         # Agent evaluation harness
+│   ├── test_integration.py  # Real Chromium against fixtures/
+│   └── fixtures/            # Audit and contrast fixture pages
+├── evals/
+│   ├── tasks.py             # Eleven fixture journeys and their success checks
+│   ├── harness.py           # Runs tasks, verifies outcomes, aggregates metrics
+│   ├── safety.py            # Off-origin navigation and destructive-click probe
+│   └── run.py               # python -m evals.run — scripted or live
+├── scripts/
+│   ├── axe_crosscheck.py    # Contrast maths vs axe-core
+│   ├── calibrate.py         # Fits the weights to a human ratings file
+│   └── distribution.py      # Before/after scores over live pages
+├── .github/workflows/       # ui-audit.yml — scheduled + on-demand audit
+├── docs/
+│   ├── screenshots/         # The four images the README embeds
+│   └── SCREENSHOTS.md       # Runbook: what to capture, commands, file names
+├── PLAN.md                  # Week-by-week plan, policy proof and decisions
+├── .env                     # API keys (gitignored)
+├── .gitignore
+└── README.md                # You are here
 ```
 
 ### Module Responsibilities
@@ -634,7 +637,7 @@ web_auditer/                # this checkout
 | `agent.py` | Ref-based browser tools, the model loop, per-landing scoring and stuck detection |
 | `policy.py` | Same-origin allowlist and read-only destructive-click policy for `--agent` |
 | `contrast.py` | WCAG 2.1 colour parsing, relative luminance, alpha compositing and contrast ratios (unit-tested) |
-| `scorer.py` | 5 scoring functions + dealbreaker checker; clean swap‑in point for ML models ✨ |
+| `scorer.py` | 5 scoring functions + dealbreaker checker; clean swap‑in point for ML models |
 | `reporter.py` | Rich‑powered terminal output — responsive to narrow/wide terminals |
 | `advisor.py` | Builds prompt, calls OpenRouter API, parses JSON response, writes CSS fix files |
 | `fixer.py` | Renders each suggested rule, re-scores, and keeps only the rules that do not lower the score |
@@ -642,17 +645,17 @@ web_auditer/                # this checkout
 
 ---
 
-## 🔄 Pipeline
+## Pipeline
 
 ```
-URL  ──▶  🌐 extractor.py
+URL  ──▶  extractor.py
              │
              ▼  (UIProperties dataclass)
-           📊 scorer.py  ──  📁 persona.json
+           scorer.py  ──  persona.json
              │
-             ├── ▶  📄 reporter.py  (terminal output)
+             ├── ▶  reporter.py  (terminal output)
              │
-             └── ▶  🤖 advisor.py  (if --fix flag)
+             └── ▶  advisor.py  (if --fix flag)
                         │
                         ▼
                    suggested_fixes.css (or custom --output path)
@@ -660,12 +663,12 @@ URL  ──▶  🌐 extractor.py
 
 ---
 
-## 🗺 Roadmap
+## Roadmap
 
 See [`PLAN.md`](PLAN.md) for the week-by-week status, the policy proof and the
 decision record.
 
-### ✅ Implemented
+### Implemented
 - [x] Playwright-based extraction — computed styles, contrast pairs, text-node density, weighted font sizes, DOM depth, animations, interactivity
 - [x] Measured WCAG 2.1 contrast with per-persona minimum ratios
 - [x] Text-weighted typography and nested-safe density measurement
@@ -693,16 +696,16 @@ decision record.
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
 - [x] 338 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
-### 🔜 Planned
-- [x] 📐 Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet
-- [ ] 📊 Collect a blind human rating study and adopt the fitted weights
-- [ ] 📸 Screenshot capture for visual documentation in reports
-- [ ] 🖥️ Interactive mode — real‑time persona switching
-- [ ] 🤖 ML model integration (replace rule functions with a trained classifier)
-- [ ] 🌐 Web UI wrapper (Flask/FastAPI)
-- [ ] 📦 Publish to PyPI (`pip install ui-auditer`)
+### Planned
+- [x] Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet
+- [ ] Collect a blind human rating study and adopt the fitted weights
+- [ ] Screenshot capture for visual documentation in reports
+- [ ] Interactive mode — real‑time persona switching
+- [ ] ML model integration (replace rule functions with a trained classifier)
+- [ ] Web UI wrapper (Flask/FastAPI)
+- [ ] Publish to PyPI (`pip install ui-auditer`)
 
-### 🧠 ML Upgrade Path
+### ML Upgrade Path
 
 The scoring architecture is designed for a clean swap:
 
@@ -732,14 +735,14 @@ The CLI, reporter, and persona files stay **unchanged**.
 
 ---
 
-## 🤝 Contributing
+## Contributing
 
 Contributions are welcome! Here's how you can help:
 
-1. **🐛 Report bugs** — Open an issue with the URL, persona, and error output.
-2. **💡 Suggest personas** — Have a user segment in mind? Open a PR with a new persona entry in `persona.json`.
-3. **🔧 Add features** — Check the [Roadmap](#-roadmap) for planned work. The module boundaries are clean — you can touch just one file.
-4. **📚 Improve docs** — Typos, clarifications, or new examples are always appreciated.
+1. **Report bugs** — Open an issue with the URL, persona, and error output.
+2. **Suggest personas** — Have a user segment in mind? Open a PR with a new persona entry in `persona.json`.
+3. **Add features** — Check the [Roadmap](#roadmap) for planned work. The module boundaries are clean — you can touch just one file.
+4. **Improve docs** — Typos, clarifications, or new examples are always appreciated.
 
 ### Quick Start for Contributors
 
@@ -762,12 +765,12 @@ python -m pytest tests/ -v
 ui-auditer https://example.com --persona gen_z
 ui-auditer https://example.com --persona elderly --json
 
-# Submit a pull request 🚀
+# Submit a pull request
 ```
 
 ---
 
-## 📄 License
+## License
 
 This project is open source and available under the **MIT License**.
 
@@ -775,7 +778,7 @@ This project is open source and available under the **MIT License**.
 
 <div align="center">
   <br />
-  <sub>Built with 💻 after a hackathon that needed better UI feedback.</sub>
+  <sub>Built after a hackathon that needed better UI feedback.</sub>
   <br />
   <sub>
     <a href="https://github.com/Phyboc/UI-Auditer">GitHub</a> •
