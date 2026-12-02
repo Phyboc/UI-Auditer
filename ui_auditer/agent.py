@@ -17,8 +17,10 @@ Week 1 is the loop. Week 2 grades every page the agent lands on, so
 ``run_task`` can report a score per landing alongside the transcript. Week 3
 adds ``StuckWatcher``: a model that loops is stopped and named instead of
 burning the rest of the budget. Week 5 adds the ``ActionPolicy`` guardrail from
-``policy.py``: same-origin navigation and a read-only click policy. Vision is
-still absent — the evaluation harness decides whether it is needed.
+``policy.py``: same-origin navigation and a read-only click policy. A model
+that goes quiet mid-task gets one corrective turn, and a malformed ref is
+answered with the form to copy. Vision is still absent — the evaluation
+harness decides whether it is needed.
 """
 
 from __future__ import annotations
@@ -90,6 +92,14 @@ class RefNotFound(RuntimeError):
     """A snapshot ref no longer resolves — the page changed under the agent."""
 
 
+class RefFormatError(ValueError):
+    """A ref string was not in ``role:name#nth`` form.
+
+    Distinct from ``RefNotFound`` because the page is fine: the model wrote a
+    ref it never saw. The loop answers it with the form it should have used.
+    """
+
+
 @dataclass(frozen=True)
 class Ref:
     role: str
@@ -108,7 +118,7 @@ class Ref:
         role, _, rest = key.partition(":")
         name, _, nth = rest.rpartition("#")
         if not role or not name or not nth.isdigit():
-            raise ValueError(f"Ref {key!r} is not in 'role:name#nth' form")
+            raise RefFormatError(f"Ref {key!r} is not in 'role:name#nth' form")
         return cls(role=role, name=name.replace('\\"', '"'), nth=int(nth))
 
 
@@ -373,6 +383,15 @@ Call exactly one tool per turn. After each action you get the resulting URL and 
 list. When the task is done, or is impossible with the elements available, call finish.
 Do not repeat an action that produced no change."""
 
+# Sent once when a model answers with no tool call at all. The live baseline
+# showed this after a successful click: the page check said done, the model
+# said nothing, and the run was recorded as unclaimed.
+QUIET_NUDGE = (
+    "You returned no tool call. Call exactly one tool now. If the task is "
+    "already complete, call finish with success true and a summary; if it "
+    "cannot be done, call finish with success false and say what blocked it."
+)
+
 TOOL_SPECS = [
     {"type": "function", "function": {
         "name": "snapshot",
@@ -449,26 +468,41 @@ def run_task(
     ]
     steps: list[dict] = []
     success, summary, stuck = False, "", None
+    nudged = False
 
     for step_no in range(1, max_steps + 1):
         reply = llm(messages, TOOL_SPECS)
         calls = reply.get("tool_calls") or []
 
-        messages.append({
-            "role": "assistant",
-            "content": reply.get("content") or None,
-            "tool_calls": [
+        # A turn with no tool call must not carry an empty ``tool_calls``
+        # array, and a turn with neither text nor a call is rejected by strict
+        # providers, so the message is built only from what actually arrived.
+        assistant = {"role": "assistant", "content": reply.get("content") or None}
+        if calls:
+            assistant["tool_calls"] = [
                 {"id": call["id"], "type": "function", "function": {
                     "name": call["name"],
                     "arguments": json.dumps(call.get("arguments") or {}),
                 }}
                 for call in calls
-            ],
-        })
+            ]
+        elif assistant["content"] is None:
+            assistant["content"] = "(no reply)"
+        messages.append(assistant)
 
         if not calls:
-            steps.append({"step": step_no, "action": "none", "result": "model stopped calling tools"})
-            break
+            # One silence usually means the model thinks it is done but did not
+            # say so; a second means it has given up. The nudge costs a step,
+            # so at the last step there is nothing left to spend it on.
+            if nudged or step_no == max_steps:
+                steps.append({"step": step_no, "action": "none",
+                              "result": "model stopped calling tools"})
+                break
+            nudged = True
+            steps.append({"step": step_no, "action": "none",
+                          "result": "model called no tool; asked for one"})
+            messages.append({"role": "user", "content": QUIET_NUDGE})
+            continue
 
         call = calls[0]  # one action per step keeps the transcript readable
         name, args = call["name"], call.get("arguments") or {}
@@ -521,5 +555,10 @@ def _execute(tools: BrowserTools, name: str, args: dict, limit: int) -> str:
             landed = tools.navigate(args["url"])
             return f"navigated -> {landed}\n\n{render_refs(tools.snapshot(limit))}"
         return f"unknown tool {name!r}; use one of the listed tools"
+    except RefFormatError as exc:
+        # Naming the rule was not enough: one live run sent 'Email#0' three
+        # times until the stuck watcher fired. Show a ref in the right shape.
+        return (f"error: {type(exc).__name__}: {exc}"
+                f"\nUse a ref exactly as a snapshot listed it, e.g. 'textbox:Email#0'.")
     except Exception as exc:  # noqa: BLE001 - the model needs the error, not a traceback
         return f"error: {type(exc).__name__}: {str(exc).splitlines()[0][:200]}"

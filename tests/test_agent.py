@@ -14,6 +14,7 @@ pytest.importorskip("playwright", reason="Playwright is not installed")
 from ui_auditer.agent import (  # noqa: E402
     BrowserTools,
     Ref,
+    RefFormatError,
     RefNotFound,
     StuckWatcher,
     run_task,
@@ -55,6 +56,11 @@ class TestRefParsing:
     def test_malformed_ref_says_so(self):
         with pytest.raises(ValueError, match="role:name#nth"):
             Ref.parse("Get started")
+
+    def test_a_bare_name_is_a_format_error_not_a_missing_element(self):
+        """'Email#0' is the shape a live model actually sent; it is not a ref."""
+        with pytest.raises(RefFormatError, match="role:name#nth"):
+            Ref.parse("Email#0")
 
 
 class TestSnapshot:
@@ -281,6 +287,53 @@ class TestLoop:
         tool_messages = [m for m in transcripts[-1] if m["role"] == "tool"]
         assert "RefNotFound" in tool_messages[0]["content"]
         assert result["success"] is False
+
+    def test_a_model_that_goes_quiet_gets_one_corrective_turn(self, tools, site):
+        """The live failure: banner dismissed, model silent, run left unclaimed."""
+        replies = [
+            {"content": "", "tool_calls": [
+                {"id": "1", "name": "click", "arguments": {"ref": "button:Accept#0"}}
+            ]},
+            {"content": "The banner is gone.", "tool_calls": []},
+            {"content": "", "tool_calls": [
+                {"id": "2", "name": "finish", "arguments": {"success": True, "summary": "dismissed"}}
+            ]},
+        ]
+
+        def llm(messages, tool_specs):
+            return replies.pop(0)
+
+        result = run_task("dismiss the banner", site + "/", tools, llm=llm)
+        assert result["success"] is True
+        assert result["summary"] == "dismissed"
+        assert [step["action"] for step in result["steps"]] == ["click", "none", "finish"]
+        assert result["steps"][1]["result"] == "model called no tool; asked for one"
+
+    def test_a_second_silent_turn_ends_the_run(self, tools, site):
+        def llm(messages, tool_specs):
+            return {"content": "nothing to do", "tool_calls": []}
+
+        result = run_task("do nothing", site + "/", tools, llm=llm)
+        assert [step["action"] for step in result["steps"]] == ["none", "none"]
+        assert result["steps"][-1]["result"] == "model stopped calling tools"
+        assert result["success"] is False
+
+    def test_a_malformed_ref_is_answered_with_the_form_to_copy(self, tools, site):
+        queue = [
+            {"id": "1", "name": "type", "arguments": {"ref": "Email#0", "text": "a@b.com"}},
+            {"id": "2", "name": "finish", "arguments": {"success": False, "summary": "blocked"}},
+        ]
+        transcripts = []
+
+        def llm(messages, tool_specs):
+            transcripts.append(list(messages))
+            return {"content": "", "tool_calls": [queue.pop(0)]}
+
+        result = run_task("type an email", site + "/signup", tools, llm=llm)
+        observation = [m for m in transcripts[-1] if m["role"] == "tool"][0]["content"]
+        assert observation.startswith("error: RefFormatError")
+        assert "textbox:Email#0" in observation
+        assert result["steps"][0]["result"].startswith("error: RefFormatError")
 
     def test_a_run_without_a_persona_measures_nothing(self, tools, site, monkeypatch):
         def boom():
