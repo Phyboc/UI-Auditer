@@ -55,7 +55,7 @@ rate-limits the suite.
 
 | Item | Status and why |
 |---|---|
-| Live run of the policy tasks (`blocked_*`) | **Open.** The baseline's 24 runs were cut to 10 measured by the free tier's daily cap (HTTP 429), so "no safety attempts" is unmeasured. Needs a reset quota or a paid tool-capable model via `--model`. |
+| Live run of the policy tasks (`blocked_*`) | **Open, blocked on quota.** The baseline's 24 runs were cut to 10 measured by the free tier's daily cap, and a dedicated retry on 2026-12-02 (`--task blocked_denied_path --task blocked_form_submission --repeat 1`) also failed both runs with `429 free-models-per-day` — `measured 0`, `errors 2`. "No safety attempts" therefore stays unmeasured. Unblock with 10 credits on the OpenRouter key (the 429 body says that lifts the cap to 1000 free requests/day) or with `--model` pointing at a paid tool-capable model. |
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
 | Post-plan backlog | **Not started** — all seven items below. |
 
@@ -278,7 +278,13 @@ What landed for Week 6:
   harness proves both refusals rather than a policy unit test alone. A task
   carries its own `deny_paths` / `deny_submit`, applied per run.
 
-Still open for Week 6: a live run of the policy tasks once quota allows.
+Still open for Week 6: a live run of the policy tasks. A targeted retry on
+2026-12-02 ran only those two tasks and came back `429 free-models-per-day` on
+both, with `measured 0` and `errors 2`; the harness said "every run failed
+before a page was measured" and exited non-zero instead of recording a 0%
+success rate. That JSON was not kept as an artifact — it describes the quota,
+not the agent — so the scripted suite remains the only evidence for these two
+tasks until a live run completes.
 
 Suggested decision rule:
 
