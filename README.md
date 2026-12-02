@@ -468,12 +468,45 @@ Every dimension is computed from the rendered page rather than estimated from th
 - Tap-target reporting applies 2.5.8's inline exemption but not its spacing exemption, so a small control that is well separated from its neighbours is still listed. `scripts/axe_crosscheck.py --rules structure` checks the verdicts against axe-core on the same page.
 - Landmark findings assert only `main` and `nav`. `<header>`, `<footer>`, `<aside>`, `<form>` and `<section>` are counted and reported, not graded, and axe's `region` rule (all content inside a landmark) is not implemented — the cross-check prints it as axe coverage.
 - Dealbreaker signals are proxies, not detectors: `large_blocks_of_text` counts the longest single text node (a wall of text split into short paragraphs is missed), `infinite_scrolling_feeds` uses page height >=6x viewport, `pop_up_advertisements` / `unskippable_onboarding_modals` only see fixed overlays covering half the viewport at load, and `hidden_navigation` only sees a hidden `nav` element.
-- Personas are literature-informed, not empirically validated; the dimension weights are hand-set rather than calibrated against human ratings.
+- Personas are literature-informed, not empirically validated. The dimension weights are hand-set: `scripts/calibrate.py` can fit them to human ratings, but no rating study has been collected, so the shipped numbers are still the authored ones (equal weights, 5 points per dealbreaker).
 - `--crawl` follows same-origin links found on the start page only — one level deep, no sitemap, and no JavaScript-discovered routes. Screenshots are not captured yet.
 - `--apply` verifies rules one at a time in the submitted order, so a rule that only helps after another rule is applied first can be dropped for lack of a gain on its own.
 - The `--agent` policy is origin/name based: it cannot understand intent. A destructive control with a neutral label can still be clicked, and subresources/iframes are not restricted. Treat it as a guardrail, not a sandbox.
 
 ---
+
+### Calibrating the weights
+
+The overall score is the weighted mean of the five dimension scores, minus 5
+points per triggered dealbreaker. Both the weights (equal, 0.2 each) and the
+penalty are hand-set today. `scripts/calibrate.py` fits them to human ratings:
+
+```bash
+python scripts/calibrate.py --ratings ratings.json --json calibration.json
+```
+
+The ratings file is one row per page and persona:
+
+```json
+[
+  {"url": "https://example.com", "persona": "elderly", "rating": 62},
+  {"url": "https://example.com", "persona": "corporate", "rating": 74}
+]
+```
+
+`rating` is the mean of your raters' 0–100 view of how well the page suits that
+persona, scored blind to this tool's output. The script measures each page,
+fits the five weights on the probability simplex plus the dealbreaker penalty,
+and prints the hand-set and fitted mappings with MAE, largest error and rank
+correlation — including a **held-out** column that refits without each page.
+Only that column can justify adopting a fit: five weights will always look
+better in sample.
+
+Collect 20–30 pages across the personas you care about (100+ rows) before
+trusting a result. Apply a fit with `score(props, persona, weights=...)`; there
+is no CLI flag, because `--crawl`, `--compare`, `--fix --apply` and the agent
+each score pages and a weight applied to some paths but not others would be
+worse than none.
 
 ## 🧪 Testing
 
@@ -493,6 +526,9 @@ python -m pytest tests/test_integration.py -v
 # Cross-check contrast and structure against axe-core (CDN, or --axe path/to/axe.min.js)
 python scripts/axe_crosscheck.py tests/fixtures/contrast_page.html
 python scripts/axe_crosscheck.py tests/fixtures/a11y_page.html --rules structure
+
+# Fit the scoring weights to a ratings file (see README "Calibrating the weights")
+python scripts/calibrate.py --ratings ratings.json
 
 # Before/after score distribution over a sample of live pages
 python scripts/distribution.py --limit 24
@@ -554,6 +590,7 @@ web_auditer/                # this checkout
 │   ├── 🎨 contrast.py        # WCAG 2.1 colour parsing, luminance and contrast ratios
 │   ├── ♿ a11y.py            # Tap-target minimum and landmark structure findings
 │   ├── 📊 scorer.py          # Heuristic engine — scores properties against persona rules
+│   ├── 📐 calibration.py     # Fits dimension weights and the dealbreaker penalty to ratings
 │   ├── 📄 reporter.py        # Rich terminal renderer — tables, panels, colour bars
 │   ├── 🤖 advisor.py         # LLM advisor — generates CSS fix suggestions & writes to file
 │   ├── ✅ fixer.py           # Closed-loop verification — re-renders each rule, keeps what helps
@@ -562,6 +599,7 @@ web_auditer/                # this checkout
 │   ├── 📦 __init__.py
 │   ├── 🔧 conftest.py        # Shared test fixtures
 │   ├── 🧪 test_scorer.py     # Scoring rules, contrast blending, dealbreakers
+│   ├── 🧪 test_calibration.py # Weight fitting, metrics, held-out refits
 │   ├── 🧪 test_contrast.py   # WCAG luminance and ratio maths
 │   ├── 🧪 test_a11y.py       # Tap-target minimum and landmark findings
 │   ├── 🧪 test_extractor.py  # UIProperties dataclass
@@ -578,6 +616,7 @@ web_auditer/                # this checkout
 │   └── ▶️  run.py             # python -m evals.run — scripted or live
 ├── 📁 scripts/
 │   ├── 🔍 axe_crosscheck.py  # Contrast maths vs axe-core
+│   ├── 📐 calibrate.py       # Fits the weights to a human ratings file
 │   └── 📊 distribution.py    # Before/after scores over live pages
 ├── 📁 .github/workflows/     # ui-audit.yml — scheduled + on-demand audit
 ├── 📄 PLAN.md                # Week-by-week plan, policy proof and decisions
@@ -652,10 +691,11 @@ decision record.
 - [x] `--deny-path` — path-level denials inside an allowed origin, checked before a link is followed
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
-- [x] 301 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 338 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
-- [ ] 📊 Calibrate heuristic weights against human ratings (pairwise study)
+- [x] 📐 Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet
+- [ ] 📊 Collect a blind human rating study and adopt the fitted weights
 - [ ] 📸 Screenshot capture for visual documentation in reports
 - [ ] 🖥️ Interactive mode — real‑time persona switching
 - [ ] 🤖 ML model integration (replace rule functions with a trained classifier)

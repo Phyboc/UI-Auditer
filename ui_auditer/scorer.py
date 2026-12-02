@@ -479,6 +479,52 @@ def _check_dealbreakers(
 # Main scoring function
 # ---------------------------------------------------------------------------
 
+# Every dimension is scored out of 100 and the overall score is their weighted
+# mean. Equal weights are what the hand-set engine has always used; calibrating
+# against human ratings (``scripts/calibrate.py``) fits a different mapping, and
+# ``score(..., weights=...)`` applies one.
+DIMENSIONS = (
+    "dark_mode",
+    "typography",
+    "visual_density",
+    "animations",
+    "interactivity",
+)
+DEFAULT_WEIGHTS = {key: 1.0 for key in DIMENSIONS}
+
+
+def resolve_weights(weights: dict | None) -> dict[str, float]:
+    """Fill in defaults, validate, and normalise dimension weights to sum to 1.
+
+    A partial mapping keeps 1.0 for every dimension it does not name. Unknown
+    names, negative or non-numeric values, and an all-zero mapping are errors:
+    a silently ignored weight would make a calibration look applied when it was
+    not.
+    """
+    resolved = dict(DEFAULT_WEIGHTS)
+    for key, value in (weights or {}).items():
+        if key not in DEFAULT_WEIGHTS:
+            raise ValueError(
+                f"Unknown scoring dimension '{key}'. Known: {', '.join(DIMENSIONS)}"
+            )
+        try:
+            weight = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"Weight for '{key}' must be a number, got {value!r}"
+            ) from None
+        if weight != weight or weight < 0:  # NaN or negative
+            raise ValueError(
+                f"Weight for '{key}' must be a non-negative number, got {value!r}"
+            )
+        resolved[key] = weight
+
+    total = sum(resolved.values())
+    if total <= 0:
+        raise ValueError("At least one dimension must have a positive weight.")
+    return {key: value / total for key, value in resolved.items()}
+
+
 def grade_for(overall: int) -> str:
     """Letter grade for an overall score."""
     if overall >= 85:
@@ -492,9 +538,13 @@ def grade_for(overall: int) -> str:
     return "F"
 
 
-def score(props: UIProperties, persona: dict) -> dict:
+def score(props: UIProperties, persona: dict, weights: dict | None = None) -> dict:
     """
     Score UIProperties against a persona.
+
+    ``weights`` overrides the dimension weights (default: equal). It is the hook
+    a calibration writes to — see ``scripts/calibrate.py`` and
+    ``ui_auditer.calibration``.
 
     Returns:
         {
@@ -543,18 +593,16 @@ def score(props: UIProperties, persona: dict) -> dict:
         "interactivity":  _score_interactivity(props, prefs),
     }
 
+    resolved = resolve_weights(weights)
+
     breakdown = {}
     recommendations = []
-    total_score = total_max = 0
-
-    for key, (earned, maximum, rec) in checks.items():
+    for key, (earned, _maximum, rec) in checks.items():
         breakdown[key] = earned
-        total_score += earned
-        total_max   += maximum
         if rec:
             recommendations.append(rec)
 
-    overall = round((total_score / total_max) * 100) if total_max else 0
+    overall = round(sum(resolved[key] * breakdown[key] for key in DIMENSIONS))
 
     # Dealbreaker penalty — each triggered one docks 5 points
     db_triggered = _check_dealbreakers(props, dealbreakers, prefs)

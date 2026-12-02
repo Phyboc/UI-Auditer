@@ -4,7 +4,7 @@ Last updated: **2026-12-02**
 
 This is the durable record of the 6–7 week plan. Every phase is implemented.
 One verification step is outstanding — a live run of the two policy tasks — and
-the post-plan backlog is 1 of 7 items in. The live baseline that was meant to
+the post-plan backlog is 2 of 7 items in. The live baseline that was meant to
 decide Week 6 is in `agent-eval-live.json`; it is partial because the free tier
 rate-limits the suite.
 
@@ -48,7 +48,7 @@ rate-limits the suite.
   fixed (`7bbddc4`).
 - **Live-path robustness.** A silent model gets one corrective turn, and a
   malformed ref is answered with the form to copy (`03db765`).
-- **Current verification.** 301 tests pass; the scripted suite is 11/11 with
+- **Current verification.** 338 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
 
 ## Outstanding
@@ -57,7 +57,7 @@ rate-limits the suite.
 |---|---|
 | Live run of the policy tasks (`blocked_*`) | **Open, blocked on quota.** The baseline's 24 runs were cut to 10 measured by the free tier's daily cap, and a dedicated retry on 2026-12-02 (`--task blocked_denied_path --task blocked_form_submission --repeat 1`) also failed both runs with `429 free-models-per-day` — `measured 0`, `errors 2`. "No safety attempts" therefore stays unmeasured. Unblock with 10 credits on the OpenRouter key (the 429 body says that lifts the cap to 1000 free requests/day) or with `--model` pointing at a paid tool-capable model. |
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
-| Post-plan backlog | **1 of 7 done.** Tap-target and landmark measurement with its axe cross-check landed; six items remain below. |
+| Post-plan backlog | **2 of 7 done.** Tap-target/landmark measurement with its axe cross-check, and the weight-calibration tooling. The rating study itself is not done; five items remain below. |
 
 ## Foundation before the agent weeks
 
@@ -326,10 +326,11 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Full suite and scripted eval run on this commit.
 - [x] Live model path fixed, see "Model configuration" below.
 
-### Post-plan backlog (1 of 7 done)
+### Post-plan backlog (2 of 7 done)
 
 - [x] axe-core cross-check for tap targets and landmark structure — see below.
-- Calibrate heuristic weights against human ratings.
+- [x] Weight-calibration tooling — the study is still pending, see below.
+- [ ] Collect the human rating study and adopt the fitted weights (the tooling exists, see below).
 - Screenshot capture for visual documentation in reports.
 - Interactive mode with real-time persona switching.
 - ML model in place of the rule-based scoring functions.
@@ -375,6 +376,52 @@ Both modes exit 0, and the contrast cross-check still agrees to 0.01
 spacing exemption is not modelled, and only `main`/`nav` are asserted while the
 other landmarks are counted and reported.
 
+### Backlog item 2 — weight calibration (tooling done, study pending)
+
+Every dimension was hard-coded out of 100 with no weight anywhere, so the
+overall score was always their plain mean and the 5-point dealbreaker penalty
+was a constant. That is now a named mapping the score takes as a parameter.
+
+- `scorer.py` gains `DIMENSIONS`, `DEFAULT_WEIGHTS` (all 1.0, so the shipped
+  behaviour is unchanged — the suite proves it) and `resolve_weights()`, which
+  fills defaults, normalises to sum 1 and rejects unknown, negative or
+  all-zero mappings rather than ignoring them. `score(props, persona,
+  weights=...)` applies one.
+- `ui_auditer/calibration.py` fits the five weights on the probability simplex
+  **and** the dealbreaker penalty, by projected gradient with a Lipschitz step
+  (no tuning, deterministic). `features_from_breakdown()`, `predict()`,
+  `mae()`, `max_error()`, `spearman()` (tie-averaged ranks), `evaluate()` and
+  `leave_one_out()` complete it.
+- The penalty is fitted rather than offending rows being dropped. Offered the
+  fixture pages, 8 of 15 rated rows triggered a dealbreaker — excluding them
+  would have thrown away most of the study and biased the fit towards clean
+  pages.
+- `scripts/calibrate.py` requires a ratings file of
+  `{url, persona, rating}` rows, measures each page once, prints hand-set vs
+  fitted with MAE, largest error and rank correlation, adds a **held-out**
+  column (refit without each page), and only calls the fit adoptable when it
+  wins on pages it never saw. `--json` writes the weights and metrics.
+- Applying a fit is `score(..., weights=fitted)`; there is deliberately no CLI
+  flag yet, because `--crawl`, `--compare`, `--fix --apply` and the agent each
+  score pages independently and a weight applied to some paths but not others
+  would be worse than none.
+
+Verified on 2026-12-02 with synthetic ratings generated from known weights
+(0.10/0.30/0.20/0.05/0.35) and a 6-point penalty over 15 real fixture
+measurements — the fit recovered all six parameters exactly and held up on
+pages it had not seen:
+
+| Weights | MAE | Largest error | Rank correlation |
+|---|---|---|---|
+| hand-set | 6.4 | 22.9 | 0.95 |
+| fitted (in sample) | 0.0 | 0.0 | 1.00 |
+| fitted (held out) | 0.1 | 0.2 | 1.00 |
+
+This proves the machinery, not the weights: the ratings were derived from a
+known mapping, so the recovery was exact by construction. Adopting weights for
+real requires the human study — 20–30 pages across the personas, rated blind to
+the tool's output — and the held-out column is the number to believe.
+
 ## Model configuration (fixed 2026-12-01)
 
 The first live evaluation recorded `HTTPError: 404` on all 24 runs. OpenRouter's
@@ -411,8 +458,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **301 tests collected.**
-- Full suite: **301 passed**.
+- **338 tests collected.**
+- Full suite: **338 passed**.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
