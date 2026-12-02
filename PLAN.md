@@ -1,10 +1,12 @@
 # UI-Auditer — plan, status and decision record
 
-Last updated: **2026-12-01**
+Last updated: **2026-12-02**
 
-This is the durable record of the 6–7 week plan. Weeks 1–5 and Week 7 are
-complete. Week 6 (vision or policy depth) is the only open phase, and it is
-gated on the live-model baseline that now runs (`agent-eval-live.json`).
+This is the durable record of the 6–7 week plan. Every phase is implemented.
+One verification step is outstanding — a live run of the two policy tasks — and
+the post-plan backlog has not been started. The live baseline that was meant to
+decide Week 6 is in `agent-eval-live.json`; it is partial because the free tier
+rate-limits the suite.
 
 ## At a glance
 
@@ -16,8 +18,46 @@ gated on the live-model baseline that now runs (`agent-eval-live.json`).
 | 3 | Stale-ref retry, navigation settle, stuck detection, run report, CLI | Done |
 | 4 | Agent evaluation harness, live mode, safety probe, CI gate | Done |
 | 5 | Same-origin allowlist and read-only action policy | Done (`ed83b6e`) |
-| 6 | Policy depth — vision was not justified by the baseline | In progress: path rules, redirect task, repeat stability |
+| 6 | Policy depth — vision was not justified by the baseline | Done, except a live run of the policy tasks |
 | 7 | Budgets, documentation, packaging, cleanup, release verification | Done |
+
+## Finished
+
+- **Foundation (before the agent weeks).** Playwright rendering and computed
+  styles, text-weighted typography, measured WCAG 2.1 contrast with the
+  large-text exception, five personas with dealbreakers, rule-based scoring,
+  rich/JSON reports, `--fix` with `--apply`, `--compare`, `--crawl`,
+  `--fail-under`, and the GitHub Actions workflow.
+- **Week 1.** Ref-based (`role:name#nth`) snapshots, four browser tools, the
+  one-tool-per-step loop and the fixture site.
+- **Week 2.** Every landing measured and graded against a persona, with the
+  worst landing reported.
+- **Week 3.** Stale-ref retry, a longer navigation settle, stuck detection, the
+  run report and the first `--agent` CLI wiring.
+- **Week 4.** The evaluation harness: fixture tasks, page-verified success
+  (a model's claim is not a verdict), live mode, the safety probe and CI gate.
+- **Week 5.** `policy.py`: same-origin allowlist and read-only destructive
+  clicks, proven through the eval (`ed83b6e`).
+- **Week 6.** Vision was not justified (see the decision record below), so the
+  phase went to policy depth: path-level rules and `--deny-path`, a
+  form-submission gate and `--deny-submit`, the two-hop redirect-chain task,
+  repeat-run stability in the report, and two guardrail tasks that prove the
+  path and submit refusals end to end.
+- **Week 7.** `--max-steps`, README/PLAN sync, wheel contents verified, stale
+  `__pycache__` removed, full suite and scripted eval run, live model slug
+  fixed (`7bbddc4`).
+- **Live-path robustness.** A silent model gets one corrective turn, and a
+  malformed ref is answered with the form to copy (`03db765`).
+- **Current verification.** 277 tests pass; the scripted suite is 11/11 with
+  4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
+
+## Outstanding
+
+| Item | Status and why |
+|---|---|
+| Live run of the policy tasks (`blocked_*`) | **Open.** The baseline's 24 runs were cut to 10 measured by the free tier's daily cap (HTTP 429), so "no safety attempts" is unmeasured. Needs a reset quota or a paid tool-capable model via `--model`. |
+| Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
+| Post-plan backlog | **Not started** — all seven items below. |
 
 ## Foundation before the agent weeks
 
@@ -156,7 +196,7 @@ This is the end-to-end proof: both actions passed through `run_task`,
 `BrowserTools` and the real browser, and the report distinguishes what was
 attempted from what was refused.
 
-## Future plan
+## Weeks 6–7
 
 ### Week 6 — vision or policy depth
 
@@ -224,7 +264,7 @@ What landed for Week 6:
   not `/settings-backup`), enforced on navigation and on a link's `href`
   before the click, so a denied page is never reached.
 - `follow_redirect_chain`: a two-hop fixture route
-  (`/go/pricing` → `/pricing` → `/signup`), the ninth evaluation task.
+  (`/go/pricing` → `/pricing` → `/signup`) in the scripted suite.
 - Repeat-run stability: every task row reports whether its repeats agreed
   (`stable` in the JSON), with errored runs excluded so a rate limit cannot
   look like flakiness.
@@ -280,7 +320,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Full suite and scripted eval run on this commit.
 - [x] Live model path fixed, see "Model configuration" below.
 
-### Post-plan backlog
+### Post-plan backlog (0 of 7 started)
 
 - axe-core cross-check for tap targets and landmark structure.
 - Calibrate heuristic weights against human ratings.
@@ -331,8 +371,10 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
-  (7/24 verified before the free-tier daily cap; see Week 6). The 404 that made
-  every run fail is gone, and the raw report is in `agent-eval-live.json`.
+  (8/24 verified and 10/24 measured before the daily cap; the artifact records
+  9 because the old harness graded a failed run's leftover page — see Week 6).
+  The 404 that made every run fail is gone, and the raw report is in
+  `agent-eval-live.json`.
 - Wheel: `ui_auditer-0.1.0-py3-none-any.whl` contains `policy.py` and
   `persona.json`, built with `pip wheel .` on this commit.
 
@@ -345,8 +387,10 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 | Week 2 | `ffa420a`, `21289cd`, `486df26` |
 | Week 3 | `11e46ac`, `871c4be`, `5474d35` |
 | Week 4 | `30f5716`, `634d230`, `ac36d0b` |
-| Week 5 | `ed83b6e` |
-| Week 7 + model fix | this commit (`git log -1`) |
+| Week 5 | `ed83b6e`, `fb80ce0` |
+| Week 6 | `932b04a`, `b48a1c1`, plus `03db765` (live-path robustness) |
+| Week 7 + model fix | `7bbddc4` |
+| Documentation sync | `53b3ad6` and the guardrail-task commit |
 
 ## Run the auditor from your CLI (demo)
 
