@@ -17,9 +17,10 @@ Week 1 is the loop. Week 2 grades every page the agent lands on, so
 ``run_task`` can report a score per landing alongside the transcript. Week 3
 adds ``StuckWatcher``: a model that loops is stopped and named instead of
 burning the rest of the budget. Week 5 adds the ``ActionPolicy`` guardrail from
-``policy.py``: same-origin navigation and a read-only click policy. A model
-that goes quiet mid-task gets one corrective turn, and a malformed ref is
-answered with the form to copy. Vision is still absent — the evaluation
+``policy.py``: same-origin navigation, a read-only click policy and denied
+paths, with a link's destination checked before it is followed. A model that
+goes quiet mid-task gets one corrective turn, and a malformed ref is answered
+with the form to copy. Vision is still absent — the evaluation
 harness decides whether it is needed.
 """
 
@@ -244,7 +245,14 @@ class BrowserTools:
     def click(self, ref: str) -> str:
         self._require_page()
         self.policy.require_click(Ref.parse(ref).name)
-        self._resolve(ref).click(timeout=self.action_timeout)
+        element = self._resolve(ref)
+        # A link's destination is knowable before the click. Checking it here
+        # refuses a denied path while the page is still where the agent thinks
+        # it is, instead of after the navigation has already happened.
+        href = element.get_attribute("href")
+        if href:
+            self.policy.require_url(urljoin(self.page.url, href))
+        element.click(timeout=self.action_timeout)
         self._settle()
         # A link that looked harmless can still land on another origin.
         self.policy.require_url(self.page.url)

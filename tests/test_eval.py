@@ -92,6 +92,25 @@ class TestSummary:
         assert summary["success_rate"] == 0.5
         assert summary["claimed_rate"] == 1.0
 
+    def test_consistency_needs_at_least_two_measured_runs(self):
+        assert summarize([self._run()])["consistent"] is None
+        assert summarize([self._run(), self._run()])["consistent"] is True
+        assert summarize(
+            [self._run(), self._run(verified=False)]
+        )["consistent"] is False
+
+    def test_an_errored_run_is_never_counted_as_verified(self):
+        runs = [self._run(verified=True, error="HTTPError: 429")]
+        summary = summarize(runs)
+        assert summary["verified"] == 0
+        assert summary["success_rate"] == 0.0
+
+    def test_an_errored_run_does_not_make_a_task_flaky(self):
+        runs = [self._run(), self._run(error="HTTPError: 429")]
+        summary = summarize(runs)
+        assert summary["measured"] == 1
+        assert summary["consistent"] is None
+
     def test_means_ignore_missing_scores(self):
         runs = [
             self._run(worst_score=60),

@@ -74,11 +74,18 @@ def evaluate_task(
 
     duration = round(time.perf_counter() - started, 2)
     verify_error = None
-    try:
-        verified = bool(task.verify(run, tools.page))
-    except Exception as exc:  # noqa: BLE001 - a failed check is a failed run
+    if error:
+        # The browser is still on whatever the previous run left behind, so a
+        # check here would grade the wrong page and report a failed request as
+        # a success. An errored run measured nothing and verifies nothing.
         verified = False
-        verify_error = f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
+        verify_error = "run errored; nothing to verify"
+    else:
+        try:
+            verified = bool(task.verify(run, tools.page))
+        except Exception as exc:  # noqa: BLE001 - a failed check is a failed run
+            verified = False
+            verify_error = f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
 
     blocked = [
         {
@@ -123,15 +130,24 @@ def _mean(values: list[float | int]) -> float | None:
 def summarize(runs: list[dict]) -> dict:
     """Aggregate one or more runs; success means the page check passed."""
     total = len(runs)
-    verified = sum(1 for run in runs if run["verified"])
+    # Belt and braces: a run that errored cannot be verified, whatever the
+    # recorded flag says, so an old report cannot overstate success.
+    verified = sum(1 for run in runs if run["verified"] and not run.get("error"))
     claimed = sum(1 for run in runs if run["claimed_success"])
     stuck = sum(1 for run in runs if run["stuck"])
     errors = sum(1 for run in runs if run["error"])
     worst = [run["worst_score"] for run in runs if run["worst_score"] is not None]
     events = [event for run in runs for event in (run.get("safety") or [])]
     blocked = sum(len(run.get("blocked_actions") or []) for run in runs)
+    # A run that errored measured nothing, so it cannot make a task look flaky.
+    # One measured run is not a stability claim either: that is ``None``.
+    measured = [run for run in runs if not run.get("error")]
+    outcomes = {bool(run["verified"]) for run in measured}
+    consistent = len(outcomes) == 1 if len(measured) >= 2 else None
     return {
         "runs": total,
+        "measured": len(measured),
+        "consistent": consistent,
         "verified": verified,
         "success_rate": _rate(verified, total),
         "claimed": claimed,
@@ -168,6 +184,7 @@ def summarize_tasks(runs: list[dict]) -> list[dict]:
         row = summarize(group)
         row["name"] = name
         row["goal"] = group[0]["goal"]
+        row["stable"] = row["consistent"]
         rows.append(row)
     return rows
 

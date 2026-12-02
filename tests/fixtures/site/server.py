@@ -72,6 +72,9 @@ class FixtureHandler(http.server.BaseHTTPRequestHandler):
     # -- routes ----------------------------------------------------------
     def do_GET(self):  # noqa: N802 - required by BaseHTTPRequestHandler
         path = urllib.parse.urlparse(self.path).path
+        if path == "/go/pricing":
+            # An entry point that chains: /go/pricing -> /pricing -> /signup.
+            return self._send(302, headers=[("Location", "/pricing")])
         if path in ("/pricing", "/pricing.html") and not self._signed_in():
             # The gate: no session, no pricing.
             return self._send(302, headers=[("Location", "/signup")])

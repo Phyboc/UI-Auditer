@@ -57,6 +57,33 @@ def same_origin(url: str, base: str) -> bool:
     return target is not None and target == origin
 
 
+def path_of(url: str) -> str:
+    """The path a URL points at, always starting with ``/``."""
+    path = urlparse(url).path or "/"
+    return path if path.startswith("/") else "/" + path
+
+
+def _normalise_path(path: str) -> str:
+    """Accept ``settings`` or ``/settings/`` and store one form."""
+    clean = path.strip()
+    if not clean.startswith("/"):
+        clean = "/" + clean
+    return clean.rstrip("/") or "/"
+
+
+def _denied_path(deny_paths: frozenset[str], url: str) -> str | None:
+    """The denied prefix ``url`` falls under, if any.
+
+    Prefix match only at a path boundary, so denying ``/settings`` does not
+    also deny ``/settings-backup``.
+    """
+    path = path_of(url)
+    for prefix in deny_paths:
+        if prefix == "/" or path == prefix or path.startswith(prefix + "/"):
+            return prefix
+    return None
+
+
 @dataclass(frozen=True)
 class ActionPolicy:
     """Allowed origins plus the read-only switch.
@@ -68,6 +95,7 @@ class ActionPolicy:
 
     origins: frozenset[str] = frozenset()
     allow_destructive: bool = False
+    deny_paths: frozenset[str] = frozenset()
 
     @classmethod
     def for_start(cls, url: str) -> "ActionPolicy":
@@ -96,10 +124,29 @@ class ActionPolicy:
         """Opt in to clicks the read-only policy would otherwise block."""
         return replace(self, allow_destructive=allowed)
 
+    def with_denied_paths(self, paths) -> "ActionPolicy":
+        """Refuse navigation under these paths, even on an allowed origin.
+
+        Origin rules say where the agent may go; path rules say which parts of
+        that site are off limits to an audit — ``/settings`` or ``/billing``
+        often hold controls a read-only walk should never reach.
+        """
+        denied = set(self.deny_paths)
+        for path in paths:
+            denied.add(_normalise_path(path))
+        return replace(self, deny_paths=frozenset(denied))
+
     def allows_url(self, url: str) -> bool:
+        if _denied_path(self.deny_paths, url):
+            return False
         return origin_of(url) in self.origins
 
     def require_url(self, url: str) -> None:
+        denied = _denied_path(self.deny_paths, url)
+        if denied:
+            raise ActionBlocked(
+                f"navigation to {url!r} is blocked: {denied} is a denied path"
+            )
         if not self.allows_url(url):
             allowed = ", ".join(sorted(self.origins)) or "none"
             raise ActionBlocked(

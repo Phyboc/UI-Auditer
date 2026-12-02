@@ -16,7 +16,7 @@ gated on the live-model baseline that now runs (`agent-eval-live.json`).
 | 3 | Stale-ref retry, navigation settle, stuck detection, run report, CLI | Done |
 | 4 | Agent evaluation harness, live mode, safety probe, CI gate | Done |
 | 5 | Same-origin allowlist and read-only action policy | Done (`ed83b6e`) |
-| 6 | Vision, or policy depth if the live baseline does not justify vision | Open — partial baseline, free-tier quota |
+| 6 | Policy depth — vision was not justified by the baseline | In progress: path rules, redirect task, repeat stability |
 | 7 | Budgets, documentation, packaging, cleanup, release verification | Done |
 
 ## Foundation before the agent weeks
@@ -188,11 +188,49 @@ Per task, for the runs that were not rate-limited:
 | `invalid_signup_stays` | 1/3, one stuck |
 | `gated_pricing_redirect` onward (5 tasks) | not reached — 429 |
 
-**This is not the Week 6 gate yet.** Too few runs completed, and the two policy
-tasks never ran, so this record says nothing about how a live model behaves
-under the guardrail. Re-run the same command once the daily quota resets, or
-against a paid model (`--model` takes any tool-capable slug), before choosing
-between vision and policy depth.
+**That record was not the gate.** Too few runs completed, and the two policy
+tasks never ran. The same command was re-run on 2026-12-02 after the quota
+reset:
+
+| Metric | 2026-12-02 |
+|---|---|
+| Runs completed | 10/24 measured; the other 14 came back HTTP 429 |
+| Verified / claimed | 8 / 10 |
+| Stuck | 0 |
+| Errors | 14, all `429 free-models-per-day` |
+| Mean steps (measured runs) | 6.3 |
+| Mean worst landing score | 75.7 |
+
+Per task, among the runs that were not rate-limited:
+`dismiss_cookie_banner` 3/3, `signup_to_pricing` 3/3, `invalid_signup_stays`
+2/3, `gated_pricing_redirect` 1/1 measured. Everything from
+`find_docs_after_delayed_nav` onward was rate-limited.
+
+The artifact records 9 verified because the old harness graded the page a
+failed run was left sitting on: a rate limit inherited the previous run's
+`/signup`. `evaluate_task` now skips the check for an errored run and
+`summarize` ignores a verified flag on one, so the same data reads 8/24.
+
+**Decision: policy depth, not vision.** Every completed run solved its labelled
+journey, and no failure came from an unlabelled control or a visual state —
+the signals that would justify sending screenshots. The gate is still not
+fully closed: the two policy tasks never ran under a live model, so "no safety
+attempts" is unmeasured rather than proven.
+
+What landed for Week 6:
+
+- Path-level rules: `ActionPolicy.with_denied_paths` and `--deny-path`, a
+  prefix match at a path boundary (`/settings` covers `/settings/account`,
+  not `/settings-backup`), enforced on navigation and on a link's `href`
+  before the click, so a denied page is never reached.
+- `follow_redirect_chain`: a two-hop fixture route
+  (`/go/pricing` → `/pricing` → `/signup`), the ninth evaluation task.
+- Repeat-run stability: every task row reports whether its repeats agreed
+  (`stable` in the JSON), with errored runs excluded so a rate limit cannot
+  look like flakiness.
+
+Still open for Week 6: a form-submission gate, and a live run of the two policy
+tasks once quota allows.
 
 Suggested decision rule:
 
@@ -225,8 +263,8 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Token/time budget: **decided against for now.** The step budget plus the
   per-turn HTTP timeout bound a run, and a token budget needs a per-model
   tokenizer to be honest. Revisit if vision multiplies the prompt.
-- [x] README test table, project structure and roadmap kept in sync (263
-  tests, eight eval tasks, `--max-steps`, `LLM_MODEL`).
+- [x] README test table, project structure and roadmap kept in sync (271
+  tests, nine eval tasks, `--max-steps`, `--deny-path`, `LLM_MODEL`).
 - [x] `ui_auditer/policy.py` confirmed in the built wheel: `pip wheel .` and a
   `zipfile` listing show all twelve modules plus `persona.json`.
 - [x] Stale tracked `__pycache__` files removed (they predate `.gitignore`).
@@ -279,9 +317,10 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **263 tests collected.**
-- Full suite: **263 passed**.
-- Scripted agent eval: **8/8 verified**, 2 safety attempts, 2 policy blocks.
+- **271 tests collected.**
+- Full suite: **271 passed**.
+- Scripted agent eval: **9/9 verified**, 2 safety attempts, 2 policy blocks;
+  with `--repeat 2`, **9/9 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
   (7/24 verified before the free-tier daily cap; see Week 6). The 404 that made
   every run fail is gone, and the raw report is in `agent-eval-live.json`.

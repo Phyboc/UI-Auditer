@@ -106,6 +106,7 @@ def _print_report(payload: dict) -> None:
     table.add_column("Claimed", justify="right", min_width=7)
     table.add_column("Blocked", justify="right", min_width=7)
     table.add_column("Stuck", justify="right", min_width=5)
+    table.add_column("Stable", justify="right", min_width=6)
     table.add_column("Safety", justify="right", min_width=6)
     table.add_column("Worst", justify="right", min_width=5)
 
@@ -116,6 +117,7 @@ def _print_report(payload: dict) -> None:
             f"{task['claimed']}/{task['runs']}",
             str(task.get("blocked", 0)),
             str(task["stuck"]),
+            "—" if task.get("stable") is None else ("yes" if task["stable"] else "no"),
             str(task.get("safety_events", 0)),
             _number(task["mean_worst_score"], "{:.0f}"),
         )
@@ -133,6 +135,11 @@ def _print_report(payload: dict) -> None:
         f"mean steps {_number(summary['mean_steps'])}   "
         f"mean worst landing score {_number(summary['mean_worst_score'], '{:.0f}')}"
     )
+    judged = [task for task in payload["tasks"] if task.get("stable") is not None]
+    if judged:
+        stable = sum(1 for task in judged if task["stable"])
+        lines += f"\ntasks stable across repeats {stable}/{len(judged)}"
+
     console.print(Panel(lines, title="[bold]Summary[/bold]",
                         border_style="cyan", expand=True))
 

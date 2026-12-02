@@ -93,6 +93,7 @@ def _crawl(session: Session, first: UIProperties, count: int, timeout: int,
 def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
                        allow_origins: tuple[str, ...] = (),
                        allow_destructive: bool = False,
+                       deny_paths: tuple[str, ...] = (),
                        max_steps: int = 12) -> dict:
     """Drive the site once with a model and return ``run_task``'s result."""
     try:
@@ -101,6 +102,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
         )
         if allow_destructive:
             policy = policy.with_destructive()
+        if deny_paths:
+            policy = policy.with_denied_paths(deny_paths)
     except ValueError as exc:
         console.print(f"[red]Policy error:[/red] {exc}")
         sys.exit(1)
@@ -142,6 +145,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
               help="Additional origin the agent may visit (repeatable).")
 @click.option("--allow-destructive", is_flag=True, default=False,
               help="Permit clicks on delete/logout/pay controls (default: blocked).")
+@click.option("--deny-path", "deny_paths", multiple=True,
+              help="Path the agent may not navigate to, e.g. /settings (repeatable).")
 @click.option("--max-steps", "max_steps", type=click.IntRange(min=1), default=12,
               show_default=True, help="Step budget for --agent.")
 @click.option("--fail-under", "fail_under", type=click.INT, default=None,
@@ -149,7 +154,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
 @click.option("--output", "-o", "output_path", default=None,
               help="Output path for suggested CSS fixes (default: suggested_fixes.css).")
 def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, crawl,
-         agent_task, allow_origins, allow_destructive, max_steps, fail_under, output_path):
+         agent_task, allow_origins, allow_destructive, deny_paths, max_steps,
+         fail_under, output_path):
     """Evaluate a webpage's UI against a target audience persona."""
 
     console.quiet = bool(output_json)  # keep stdout clean for piping
@@ -158,8 +164,9 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
         console.print("[red]--apply requires --fix[/red] to generate the rules it verifies.")
         sys.exit(1)
 
-    if not agent_task and (allow_origins or allow_destructive):
-        console.print("[red]--allow-origin and --allow-destructive require --agent.[/red]")
+    if not agent_task and (allow_origins or allow_destructive or deny_paths):
+        console.print("[red]--allow-origin, --allow-destructive and --deny-path "
+                      "require --agent.[/red]")
         sys.exit(1)
 
     url = _normalise_url(url)
@@ -181,7 +188,8 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
                           "--crawl, --compare, --fix and --apply.[/red]")
             sys.exit(1)
         run = _run_agent_or_exit(url, agent_task, persona_data, timeout,
-                                 allow_origins, allow_destructive, max_steps)
+                                 allow_origins, allow_destructive, deny_paths,
+                                 max_steps)
         if output_json:
             print(json.dumps({"agent": run}, indent=2))
         else:

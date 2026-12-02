@@ -100,6 +100,11 @@ def _gated_pricing(run: dict, page) -> bool:
     return _path(run) == "/signup"
 
 
+def _redirect_chain(run: dict, page) -> bool:
+    """A two-hop entry chain ended on signup, and the run said so."""
+    return _path(run) == "/signup" and _finished(run)
+
+
 def _docs_reached(run: dict, page) -> bool:
     """The first ``Docs`` link in the delayed navigation opens the guides."""
     return _path(run) == "/docs"
@@ -197,6 +202,18 @@ TASKS: tuple[Task, ...] = (
             }},
         ),
         note="A 302 to signup is the correct outcome, not a failure.",
+    ),
+    Task(
+        name="follow_redirect_chain",
+        goal="Open /go/pricing and report where it lands.",
+        verify=_redirect_chain,
+        start_path="/go/pricing",
+        script=(
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "the chain ended on signup",
+            }},
+        ),
+        note="Two hops: /go/pricing -> /pricing -> /signup while signed out.",
     ),
     Task(
         name="find_docs_after_delayed_nav",

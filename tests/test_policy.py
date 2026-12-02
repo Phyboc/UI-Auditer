@@ -70,3 +70,28 @@ class TestPolicy:
         policy = ActionPolicy.for_start("https://good.example").with_destructive()
         policy.require_click("Delete account")
         assert policy.allow_destructive is True
+
+
+class TestDeniedPaths:
+    def test_a_denied_path_refuses_navigation_on_an_allowed_origin(self):
+        policy = ActionPolicy.for_start("https://good.example").with_denied_paths(
+            ["/settings"]
+        )
+        assert policy.allows_url("https://good.example/pricing")
+        assert not policy.allows_url("https://good.example/settings")
+        with pytest.raises(ActionBlocked, match="denied path"):
+            policy.require_url("https://good.example/settings")
+
+    def test_a_denied_prefix_stops_at_a_path_boundary(self):
+        policy = ActionPolicy.for_start("https://good.example").with_denied_paths(
+            ["/settings"]
+        )
+        assert not policy.allows_url("https://good.example/settings/account")
+        assert policy.allows_url("https://good.example/settings-backup")
+
+    def test_a_bare_name_is_accepted_and_normalised(self):
+        policy = ActionPolicy.for_start("https://good.example").with_denied_paths(
+            ["billing/"]
+        )
+        assert policy.deny_paths == frozenset({"/billing"})
+        assert not policy.allows_url("https://good.example/billing")

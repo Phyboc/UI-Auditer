@@ -193,6 +193,14 @@ class TestPolicy:
             tools.click("button:Delete account#0")
         assert tools.page.evaluate("window.deleted") is None
 
+    def test_a_link_to_a_denied_path_is_refused_before_the_click(self, tools, site):
+        tools.navigate(site + "/")
+        tools.policy = ActionPolicy.for_start(site).with_denied_paths(["/pricing"])
+        tools.click("button:Accept#0")
+        with pytest.raises(ActionBlocked, match="denied path"):
+            tools.click("link:Pricing#0")
+        assert tools.url.rstrip("/") == site.rstrip("/")
+
     def test_destructive_click_can_be_opted_into(self, tools, site):
         tools.navigate(site + "/")
         tools.policy = ActionPolicy.for_start(site).with_destructive()
