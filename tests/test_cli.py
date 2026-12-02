@@ -276,7 +276,8 @@ class TestAgent:
 
     def test_allow_flags_require_agent(self):
         for flags in (["--allow-origin", "https://extra.example"],
-                      ["--allow-destructive"], ["--deny-path", "/settings"]):
+                      ["--allow-destructive"], ["--deny-path", "/settings"],
+                      ["--deny-submit"]):
             result = _run("example.com", *flags)
             assert result.exit_code == 1
             assert "require --agent" in result.output
@@ -334,6 +335,20 @@ class TestAgent:
         policy = captured["policy"]
         assert not policy.allows_url("https://example.com/settings")
         assert policy.allows_url("https://example.com/pricing")
+
+    def test_agent_can_deny_form_submission(self, monkeypatch, extracted):
+        captured = {}
+
+        def fake_browser(session, **kwargs):
+            captured.update(kwargs)
+            return "tools"
+
+        monkeypatch.setattr(cli_module, "BrowserTools", fake_browser)
+        monkeypatch.setattr(cli_module, "run_task",
+                            lambda task, url, tools, **kwargs: _run_result())
+        _run("example.com", "--agent", "sign up", "--deny-submit")
+
+        assert captured["policy"].allow_submit is False
 
     def test_fail_under_sees_the_worst_landing(self, agent_run):
         _, result = agent_run

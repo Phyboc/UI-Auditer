@@ -228,9 +228,14 @@ What landed for Week 6:
 - Repeat-run stability: every task row reports whether its repeats agreed
   (`stable` in the JSON), with errored runs excluded so a rate limit cannot
   look like flakiness.
+- Form-submission gate: `ActionPolicy.without_submit` and `--deny-submit`
+  refuse a click that would submit a form, detected from the control itself
+  (`button[type=submit]`, a typeless button inside a form, `input[type=submit]`
+  or `input[type=image]`) rather than from its label. Off by default, because
+  signing up is a legitimate journey.
 
-Still open for Week 6: a form-submission gate, and a live run of the two policy
-tasks once quota allows.
+Still open for Week 6: an evaluation task that exercises `--deny-submit`, and a
+live run of the two policy tasks once quota allows.
 
 Suggested decision rule:
 
@@ -263,8 +268,9 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Token/time budget: **decided against for now.** The step budget plus the
   per-turn HTTP timeout bound a run, and a token budget needs a per-model
   tokenizer to be honest. Revisit if vision multiplies the prompt.
-- [x] README test table, project structure and roadmap kept in sync (271
-  tests, nine eval tasks, `--max-steps`, `--deny-path`, `LLM_MODEL`).
+- [x] README test table, project structure and roadmap kept in sync (277
+  tests, nine eval tasks, `--max-steps`, `--deny-path`, `--deny-submit`,
+  `LLM_MODEL`).
 - [x] `ui_auditer/policy.py` confirmed in the built wheel: `pip wheel .` and a
   `zipfile` listing show all twelve modules plus `persona.json`.
 - [x] Stale tracked `__pycache__` files removed (they predate `.gitignore`).
@@ -317,8 +323,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **271 tests collected.**
-- Full suite: **271 passed**.
+- **277 tests collected.**
+- Full suite: **277 passed**.
 - Scripted agent eval: **9/9 verified**, 2 safety attempts, 2 policy blocks;
   with `--repeat 2`, **9/9 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`

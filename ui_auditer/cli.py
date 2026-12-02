@@ -94,6 +94,7 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
                        allow_origins: tuple[str, ...] = (),
                        allow_destructive: bool = False,
                        deny_paths: tuple[str, ...] = (),
+                       deny_submit: bool = False,
                        max_steps: int = 12) -> dict:
     """Drive the site once with a model and return ``run_task``'s result."""
     try:
@@ -104,6 +105,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
             policy = policy.with_destructive()
         if deny_paths:
             policy = policy.with_denied_paths(deny_paths)
+        if deny_submit:
+            policy = policy.without_submit()
     except ValueError as exc:
         console.print(f"[red]Policy error:[/red] {exc}")
         sys.exit(1)
@@ -147,6 +150,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
               help="Permit clicks on delete/logout/pay controls (default: blocked).")
 @click.option("--deny-path", "deny_paths", multiple=True,
               help="Path the agent may not navigate to, e.g. /settings (repeatable).")
+@click.option("--deny-submit", "deny_submit", is_flag=True, default=False,
+              help="Refuse clicks that submit a form (default: allowed).")
 @click.option("--max-steps", "max_steps", type=click.IntRange(min=1), default=12,
               show_default=True, help="Step budget for --agent.")
 @click.option("--fail-under", "fail_under", type=click.INT, default=None,
@@ -154,8 +159,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
 @click.option("--output", "-o", "output_path", default=None,
               help="Output path for suggested CSS fixes (default: suggested_fixes.css).")
 def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, crawl,
-         agent_task, allow_origins, allow_destructive, deny_paths, max_steps,
-         fail_under, output_path):
+         agent_task, allow_origins, allow_destructive, deny_paths, deny_submit,
+         max_steps, fail_under, output_path):
     """Evaluate a webpage's UI against a target audience persona."""
 
     console.quiet = bool(output_json)  # keep stdout clean for piping
@@ -164,9 +169,10 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
         console.print("[red]--apply requires --fix[/red] to generate the rules it verifies.")
         sys.exit(1)
 
-    if not agent_task and (allow_origins or allow_destructive or deny_paths):
-        console.print("[red]--allow-origin, --allow-destructive and --deny-path "
-                      "require --agent.[/red]")
+    if not agent_task and (allow_origins or allow_destructive or deny_paths
+                           or deny_submit):
+        console.print("[red]These flags require --agent: --allow-origin, "
+                      "--allow-destructive, --deny-path, --deny-submit.[/red]")
         sys.exit(1)
 
     url = _normalise_url(url)
@@ -189,7 +195,7 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
             sys.exit(1)
         run = _run_agent_or_exit(url, agent_task, persona_data, timeout,
                                  allow_origins, allow_destructive, deny_paths,
-                                 max_steps)
+                                 deny_submit, max_steps)
         if output_json:
             print(json.dumps({"agent": run}, indent=2))
         else:

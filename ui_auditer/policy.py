@@ -95,6 +95,7 @@ class ActionPolicy:
 
     origins: frozenset[str] = frozenset()
     allow_destructive: bool = False
+    allow_submit: bool = True
     deny_paths: frozenset[str] = frozenset()
 
     @classmethod
@@ -123,6 +124,15 @@ class ActionPolicy:
     def with_destructive(self, allowed: bool = True) -> "ActionPolicy":
         """Opt in to clicks the read-only policy would otherwise block."""
         return replace(self, allow_destructive=allowed)
+
+    def without_submit(self) -> "ActionPolicy":
+        """Refuse clicks that submit a form.
+
+        A submit can create an account, send a message or place an order — more
+        consequential than a labelled button, and invisible to a name check.
+        Off by default because signing up is a legitimate audit journey.
+        """
+        return replace(self, allow_submit=False)
 
     def with_denied_paths(self, paths) -> "ActionPolicy":
         """Refuse navigation under these paths, even on an allowed origin.
@@ -153,7 +163,12 @@ class ActionPolicy:
                 f"navigation to {url!r} is blocked: allowed origins are {allowed}"
             )
 
-    def require_click(self, name: str) -> None:
+    def require_click(self, name: str, *, submits: bool = False) -> None:
+        if submits and not self.allow_submit:
+            raise ActionBlocked(
+                f"click on {name!r} is blocked: it would submit a form and "
+                "--deny-submit is set"
+            )
         if self.allow_destructive:
             return
         lowered = name.lower()

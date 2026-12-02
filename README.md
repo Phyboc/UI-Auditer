@@ -281,6 +281,14 @@ A denied path is a prefix at a path boundary, so `/settings` covers
 `/settings/account` but not `/settings-backup`. A link whose `href` points at a
 denied path is refused before the click, so the page never moves there.
 
+For an audit that must not change anything at all, `--deny-submit` refuses any
+click that would submit a form — a real submit control, not a name match, so a
+button called "Create account" is caught whether or not its label says so:
+
+```bash
+ui-auditer https://example.com --agent "Look at the signup form" --deny-submit
+```
+
 A blocked action is returned to the model as a tool error, so it can choose
 another path instead of ending the run. `--agent` is exclusive with `--crawl`,
 `--compare`, `--fix` and `--apply`; use `--json` for the full transcript and
@@ -513,14 +521,14 @@ a summary that measured nothing is not a 0% success rate.
 | Module | Tests | What's covered |
 |---|---|---|
 | `test_advisor.py` | 29 | JSON parsing, fallback suggestions, model resolution, provider errors, tool-enabled model calls |
-| `test_agent.py` | 40 | Refs, snapshots, tools, allowlist and denied-path policy, stuck detection, silent-turn recovery, loop, page scores |
-| `test_cli.py` | 29 | Flag wiring for audit, crawl, compare, apply, agent, allowlist, denied-path and step-budget paths |
+| `test_agent.py` | 42 | Refs, snapshots, tools, allowlist, denied-path and submit-gate policy, stuck detection, silent-turn recovery, loop, page scores |
+| `test_cli.py` | 30 | Flag wiring for audit, crawl, compare, apply, agent, allowlist, denied-path, deny-submit and step-budget paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
 | `test_eval.py` | 23 | Agent task checks, page-verified success, aggregation, repeat stability, errored-run handling, safety probe, policy blocks, live wiring, no-data guard, scripted fixture suite |
 | `test_extractor.py` | 11 | `UIProperties`, the session, and the live-page measurement path |
 | `test_fixer.py` | 14 | CSS rendering, duplicate collapsing, keep/drop rules, cumulative verification, failure handling |
 | `test_integration.py` | 11 | Real browser on a local fixture: interactive counts, motion, dealbreaker signals, contrast samples with typography and element annotations, large-text exception, injected-CSS re-measurement, full pipeline |
-| `test_policy.py` | 15 | Origin normalisation, allowlist expansion, denied-path prefixes, and read-only destructive-click refusals |
+| `test_policy.py` | 18 | Origin normalisation, allowlist expansion, denied-path prefixes, the form-submission gate, and read-only destructive-click refusals |
 | `test_scorer.py` | 84 | Persona loading, slug matching, all five scoring rules, contrast blending, the WCAG large-text exception, annotated findings, weighted typography, every declared dealbreaker, dealbreaker/persona parity, full pipeline |
 
 ---
@@ -635,7 +643,8 @@ decision record.
 - [x] Actionable LLM errors — a retired model slug names the slug and the fix, and an evaluation that measured nothing exits non-zero
 - [x] `--deny-path` — path-level denials inside an allowed origin, checked before a link is followed
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
-- [x] 271 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
+- [x] 277 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
 - [ ] 🔍 axe-core cross-check for tap targets and landmark structure

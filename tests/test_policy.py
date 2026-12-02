@@ -72,6 +72,25 @@ class TestPolicy:
         assert policy.allow_destructive is True
 
 
+class TestSubmitGate:
+    def test_submitting_is_allowed_by_default(self):
+        policy = ActionPolicy.for_start("https://good.example")
+        policy.require_click("Create account", submits=True)
+        assert policy.allow_submit is True
+
+    def test_denied_submit_refuses_a_form_control(self):
+        policy = ActionPolicy.for_start("https://good.example").without_submit()
+        with pytest.raises(ActionBlocked, match="deny-submit"):
+            policy.require_click("Create account", submits=True)
+        policy.require_click("Create account")  # an ordinary control still works
+
+    def test_submit_is_refused_even_when_destructive_clicks_are_allowed(self):
+        policy = (ActionPolicy.for_start("https://good.example")
+                  .with_destructive().without_submit())
+        with pytest.raises(ActionBlocked, match="submit a form"):
+            policy.require_click("Place order", submits=True)
+
+
 class TestDeniedPaths:
     def test_a_denied_path_refuses_navigation_on_an_allowed_origin(self):
         policy = ActionPolicy.for_start("https://good.example").with_denied_paths(

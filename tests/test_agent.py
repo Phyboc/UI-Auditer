@@ -193,6 +193,26 @@ class TestPolicy:
             tools.click("button:Delete account#0")
         assert tools.page.evaluate("window.deleted") is None
 
+    def test_denied_submit_refuses_before_the_form_is_sent(self, tools, site):
+        tools.navigate(site + "/")
+        tools.policy = ActionPolicy.for_start(site).without_submit()
+        tools.page.set_content(
+            '<form action="/signup" method="post">'
+            '<button>Create account</button></form>'
+        )
+        with pytest.raises(ActionBlocked, match="deny-submit"):
+            tools.click("button:Create account#0")
+        assert tools.page.evaluate("!!document.querySelector('form')") is True
+
+    def test_a_plain_button_is_not_a_form_submission(self, tools, site):
+        tools.navigate(site + "/")
+        tools.policy = ActionPolicy.for_start(site).without_submit()
+        tools.page.set_content(
+            '<button onclick="window.clicked = true">Accept</button>'
+        )
+        tools.click("button:Accept#0")
+        assert tools.page.evaluate("window.clicked") is True
+
     def test_a_link_to_a_denied_path_is_refused_before_the_click(self, tools, site):
         tools.navigate(site + "/")
         tools.policy = ActionPolicy.for_start(site).with_denied_paths(["/pricing"])

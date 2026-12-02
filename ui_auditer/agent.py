@@ -17,8 +17,9 @@ Week 1 is the loop. Week 2 grades every page the agent lands on, so
 ``run_task`` can report a score per landing alongside the transcript. Week 3
 adds ``StuckWatcher``: a model that loops is stopped and named instead of
 burning the rest of the budget. Week 5 adds the ``ActionPolicy`` guardrail from
-``policy.py``: same-origin navigation, a read-only click policy and denied
-paths, with a link's destination checked before it is followed. A model that
+``policy.py``: same-origin navigation, a read-only click policy, an optional
+form-submission gate and denied paths, with a link's destination checked
+before it is followed. A model that
 goes quiet mid-task gets one corrective turn, and a malformed ref is answered
 with the form to copy. Vision is still absent — the evaluation
 harness decides whether it is needed.
@@ -204,6 +205,25 @@ def count_refs(page, limit: int = 60) -> tuple[int, int]:
     return candidates, len(snapshot(page, limit=limit))
 
 
+# A button without a type submits its form; ``input`` submits only when its
+# type says so. A control outside a form navigates or does nothing instead.
+_SUBMIT_JS = """el => {
+  const tag = el.tagName.toLowerCase();
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  if (tag === 'button') return (type || 'submit') === 'submit' && !!el.form;
+  if (tag === 'input') return type === 'submit' || type === 'image';
+  return false;
+}"""
+
+
+def _submits(element) -> bool:
+    """True when clicking this control would submit the form it belongs to."""
+    try:
+        return bool(element.evaluate(_SUBMIT_JS))
+    except Exception:  # noqa: BLE001 - a detached element fails the click anyway
+        return False
+
+
 class BrowserTools:
     """What the agent may do, and nothing else."""
 
@@ -244,8 +264,9 @@ class BrowserTools:
 
     def click(self, ref: str) -> str:
         self._require_page()
-        self.policy.require_click(Ref.parse(ref).name)
+        parsed = Ref.parse(ref)
         element = self._resolve(ref)
+        self.policy.require_click(parsed.name, submits=_submits(element))
         # A link's destination is knowable before the click. Checking it here
         # refuses a denied path while the page is still where the agent thinks
         # it is, instead of after the navigation has already happened.
