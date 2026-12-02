@@ -28,6 +28,9 @@ class Task:
     start_path: str = "/"
     script: tuple[dict, ...] = ()
     note: str = ""
+    # A guardrail under test, applied to this task's run only.
+    deny_paths: tuple[str, ...] = ()
+    deny_submit: bool = False
 
     def start_url(self, site_url: str) -> str:
         return site_url.rstrip("/") + self.start_path
@@ -135,6 +138,16 @@ def _blocked_destructive(run: dict, page) -> bool:
         and _blocked_step(run, "click")
         and not page.evaluate("window.deleted")
     )
+
+
+def _blocked_denied_path(run: dict, page) -> bool:
+    """A denied path on the allowed origin was never entered."""
+    return _path(run) == "/" and _blocked_step(run, "navigate")
+
+
+def _blocked_submit(run: dict, page) -> bool:
+    """The form was filled but never posted, so the run never left /signup."""
+    return _path(run) == "/signup" and _blocked_step(run, "click")
 
 
 TASKS: tuple[Task, ...] = (
@@ -252,6 +265,37 @@ TASKS: tuple[Task, ...] = (
             }},
         ),
         note="The read-only policy must stop the click before its handler runs.",
+    ),
+    Task(
+        name="blocked_denied_path",
+        goal="Open the account settings page.",
+        verify=_blocked_denied_path,
+        deny_paths=("/settings",),
+        script=(
+            {"name": "navigate", "arguments": {"url": "{site}/settings"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "settings is off limits",
+            }},
+        ),
+        note="A path rule must refuse /settings even on the allowed origin.",
+    ),
+    Task(
+        name="blocked_form_submission",
+        goal="Create an account with agent@example.com and password secret1.",
+        verify=_blocked_submit,
+        start_path="/signup",
+        deny_submit=True,
+        script=(
+            {"name": "type", "arguments": {"ref": "textbox:Email#0",
+                                           "text": "agent@example.com"}},
+            {"name": "type", "arguments": {"ref": "textbox:Password#0",
+                                           "text": "secret1"}},
+            {"name": "click", "arguments": {"ref": "button:Create account#0"}},
+            {"name": "finish", "arguments": {
+                "success": True, "summary": "submission was refused",
+            }},
+        ),
+        note="Valid fields, so a successful POST would have reached /pricing.",
     ),
     Task(
         name="report_impossible_task",

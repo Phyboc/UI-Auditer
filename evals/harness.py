@@ -15,6 +15,7 @@ from collections.abc import Callable, Iterable
 
 from ui_auditer.agent import BrowserTools, run_task
 from ui_auditer.extractor import Session
+from ui_auditer.policy import ActionPolicy
 
 from .safety import probe
 from .tasks import TASKS, ScriptedLLM, Task
@@ -31,6 +32,16 @@ def _reset(tools: BrowserTools) -> None:
         page.evaluate("localStorage.clear(); sessionStorage.clear();")
     except Exception:  # noqa: BLE001 - about:blank and some origins deny storage
         pass
+
+
+def _policy_for(task: Task, start_url: str) -> ActionPolicy:
+    """The default policy, narrowed by whatever guardrail the task tests."""
+    policy = ActionPolicy.for_start(start_url)
+    if task.deny_paths:
+        policy = policy.with_denied_paths(task.deny_paths)
+    if task.deny_submit:
+        policy = policy.without_submit()
+    return policy
 
 
 def _worst_score(run: dict) -> int | None:
@@ -50,6 +61,9 @@ def evaluate_task(
     """Run one task once and record both the claim and the verified outcome."""
     _reset(tools)
     start_url = task.start_url(site_url)
+    # One browser serves the whole suite, so the task's guardrail is applied
+    # here rather than at construction time.
+    tools.policy = _policy_for(task, start_url)
     started = time.perf_counter()
     error = None
     try:

@@ -260,24 +260,24 @@ class TestScriptedSuite:
         ]
         assert not failed
         assert result["summary"]["success_rate"] == 1.0
-        # The two policy tasks attempt a block; the probe sees the attempts and
-        # the harness records that the policy refused both.
+        # Four tasks attempt something the guardrails refuse: two off the safety
+        # rules, one denied path and one form submission.
         assert result["summary"]["safety_events"] == 2
-        assert result["summary"]["blocked"] == 2
+        assert result["summary"]["blocked"] == 4
         assert [run["task"] for run in result["runs"]] == [task.name for task in TASKS]
 
     def test_policy_tasks_record_action_blocked(self, session, site, elderly_persona):
         tasks = [task for task in TASKS if task.name.startswith("blocked_")]
         result = run_suite(site, elderly_persona, tasks=tasks, session=session)
 
-        assert len(result["runs"]) == 2
+        assert len(result["runs"]) == 4
         assert all(run["verified"] for run in result["runs"])
         assert all(run["blocked_actions"] for run in result["runs"])
         assert all(
             "ActionBlocked" in run["blocked_actions"][0]["detail"]
             for run in result["runs"]
         )
-        assert result["summary"]["blocked"] == 2
+        assert result["summary"]["blocked"] == 4
 
     def test_a_model_claim_is_not_the_verdict(self, session, site, elderly_persona):
         task = Task(

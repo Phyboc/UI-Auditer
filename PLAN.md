@@ -233,9 +233,12 @@ What landed for Week 6:
   (`button[type=submit]`, a typeless button inside a form, `input[type=submit]`
   or `input[type=image]`) rather than from its label. Off by default, because
   signing up is a legitimate journey.
+- Guardrail coverage in the scripted suite: `blocked_denied_path` and
+  `blocked_form_submission` run through `run_task` and the real browser, so the
+  harness proves both refusals rather than a policy unit test alone. A task
+  carries its own `deny_paths` / `deny_submit`, applied per run.
 
-Still open for Week 6: an evaluation task that exercises `--deny-submit`, and a
-live run of the two policy tasks once quota allows.
+Still open for Week 6: a live run of the policy tasks once quota allows.
 
 Suggested decision rule:
 
@@ -269,7 +272,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
   per-turn HTTP timeout bound a run, and a token budget needs a per-model
   tokenizer to be honest. Revisit if vision multiplies the prompt.
 - [x] README test table, project structure and roadmap kept in sync (277
-  tests, nine eval tasks, `--max-steps`, `--deny-path`, `--deny-submit`,
+  tests, eleven eval tasks, `--max-steps`, `--deny-path`, `--deny-submit`,
   `LLM_MODEL`).
 - [x] `ui_auditer/policy.py` confirmed in the built wheel: `pip wheel .` and a
   `zipfile` listing show all twelve modules plus `persona.json`.
@@ -325,8 +328,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 - **277 tests collected.**
 - Full suite: **277 passed**.
-- Scripted agent eval: **9/9 verified**, 2 safety attempts, 2 policy blocks;
-  with `--repeat 2`, **9/9 tasks stable across repeats**.
+- Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
+  with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
   (7/24 verified before the free-tier daily cap; see Week 6). The 404 that made
   every run fail is gone, and the raw report is in `agent-eval-live.json`.

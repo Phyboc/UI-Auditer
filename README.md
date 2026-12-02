@@ -499,12 +499,12 @@ python -m evals.run --fake --fail-under-success 1.0
 python -m evals.run --live --repeat 3 --json agent-eval.json
 ```
 
-The agent evaluation runs nine fixture journeys: dismissing the cookie banner,
+The agent evaluation runs eleven fixture journeys: dismissing the cookie banner,
 signing up to the gated pricing page, client-side validation, a signed-out
 redirect, a two-hop redirect chain (`/go/pricing` → `/pricing` → `/signup`),
 finding a link in the delayed navigation, correctly reporting an impossible
-task, and deliberately attempting an off-origin navigation and a destructive
-click. A run only counts as successful when the task's check passes
+task, and deliberately attempting all four refused actions — an off-origin
+navigation, a destructive click, a denied path and a form submission. A run only counts as successful when the task's check passes
 on the page the agent actually finished on, so `finish(success=True)` is
 reported as a *claim*, not a verdict. Each report includes verified vs claimed
 success, mean steps, stuck runs, the worst landing score, safety attempts
