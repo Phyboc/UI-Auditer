@@ -4,6 +4,7 @@ from rich.panel import Panel
 from rich.text import Text
 from rich import box
 from .extractor import UIProperties
+from .a11y import summary as a11y_summary
  
 console = Console()
  
@@ -70,6 +71,18 @@ def _print_extraction_table(props: UIProperties) -> None:
     t.add_row("Links",        str(props.links_count))
     t.add_row("Inputs",       str(props.inputs_count))
     t.add_row("Text density", f"{props.text_density:.1%}")
+
+    structure = a11y_summary(props.tap_targets, props.landmarks)
+    t.add_row(
+        "Tap targets",
+        f"{structure['targets']} measured, {structure['small_count']} under 24px"
+        + (f" ({structure['exempt_inline']} inline-exempt)"
+           if structure["exempt_inline"] else ""),
+    )
+    if structure["landmarks"]:
+        t.add_row("Landmarks", ", ".join(
+            f"{key} {count}" for key, count in structure["landmarks"].items()
+        ))
 
     samples = [s for s in props.contrast_samples if isinstance(s, dict) and "ratio" in s]
     if samples:

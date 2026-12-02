@@ -285,6 +285,59 @@ def _MEASURE_JS():
                 } catch (e) { /* relative or malformed href */ }
             });
 
+
+            // 15. ACCESSIBILITY STRUCTURE — tap-target size and landmarks.
+            // Only rectangles and counts are measured here; the verdicts
+            // (24x24, the inline exception, landmark structure) live in
+            // a11y.py so they can be unit-tested without a browser.
+            const tapTargets = [];
+            const seenTargets = new Set();
+            document.querySelectorAll(
+                'a[href], button, input:not([type="hidden"]), select, textarea,'
+                + ' [role="button"], [role="link"], [role="tab"],'
+                + ' [role="checkbox"], [role="radio"], [onclick]'
+            ).forEach(el => {
+                if (seenTargets.has(el)) return;
+                seenTargets.add(el);
+                const s = getComputedStyle(el);
+                if (s.display === 'none' || s.visibility === 'hidden'
+                    || parseFloat(s.opacity) === 0) return;
+                const r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return;
+                // 2.5.8's inline exception: a link laid out inline is sized
+                // by its line box. A block or inline-block link is a real
+                // target and is checked; inline links are measured, exempted.
+                const inline = el.tagName === 'A' && s.display === 'inline';
+                tapTargets.push({
+                    selector: cssPath(el),
+                    width: Math.round(r.width * 100) / 100,
+                    height: Math.round(r.height * 100) / 100,
+                    inline: inline,
+                });
+            });
+
+            // Raw landmark counts: semantic tags and matching ARIA roles, with
+            // an element counted once when it matches both. <header> inside an
+            // article is not a banner landmark, so these are counts to report
+            // rather than a verdict; a11y.py only asserts on main and nav.
+            const landmarkKeys = {
+                main: ['main', 'main'],
+                nav: ['nav', 'navigation'],
+                header: ['header', 'banner'],
+                footer: ['footer', 'contentinfo'],
+                aside: ['aside', 'complementary'],
+                form: ['form', 'form'],
+                section: ['section', 'region'],
+                search: ['search', 'search'],
+            };
+            const landmarks = {};
+            Object.keys(landmarkKeys).forEach(key => {
+                const found = new Set();
+                document.querySelectorAll(landmarkKeys[key][0]).forEach(el => found.add(el));
+                document.querySelectorAll('[role="' + landmarkKeys[key][1] + '"]')
+                    .forEach(el => found.add(el));
+                landmarks[key] = found.size;
+            });
             return {
                 colors:         [...colors],
                 contrast_pairs: contrastPairs,
@@ -307,5 +360,7 @@ def _MEASURE_JS():
                 autoplay_media: autoplay.size,
                 hidden_navigation: hiddenNavigation,
                 same_origin_links: [...seenLinks].slice(0, 100),
+                tap_targets:   tapTargets.slice(0, 200),
+                landmarks:     landmarks,
             };
         }"""

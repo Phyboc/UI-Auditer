@@ -4,7 +4,7 @@ Last updated: **2026-12-02**
 
 This is the durable record of the 6–7 week plan. Every phase is implemented.
 One verification step is outstanding — a live run of the two policy tasks — and
-the post-plan backlog has not been started. The live baseline that was meant to
+the post-plan backlog is 1 of 7 items in. The live baseline that was meant to
 decide Week 6 is in `agent-eval-live.json`; it is partial because the free tier
 rate-limits the suite.
 
@@ -48,7 +48,7 @@ rate-limits the suite.
   fixed (`7bbddc4`).
 - **Live-path robustness.** A silent model gets one corrective turn, and a
   malformed ref is answered with the form to copy (`03db765`).
-- **Current verification.** 277 tests pass; the scripted suite is 11/11 with
+- **Current verification.** 301 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
 
 ## Outstanding
@@ -57,7 +57,7 @@ rate-limits the suite.
 |---|---|
 | Live run of the policy tasks (`blocked_*`) | **Open, blocked on quota.** The baseline's 24 runs were cut to 10 measured by the free tier's daily cap, and a dedicated retry on 2026-12-02 (`--task blocked_denied_path --task blocked_form_submission --repeat 1`) also failed both runs with `429 free-models-per-day` — `measured 0`, `errors 2`. "No safety attempts" therefore stays unmeasured. Unblock with 10 credits on the OpenRouter key (the 429 body says that lifts the cap to 1000 free requests/day) or with `--model` pointing at a paid tool-capable model. |
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
-| Post-plan backlog | **Not started** — all seven items below. |
+| Post-plan backlog | **1 of 7 done.** Tap-target and landmark measurement with its axe cross-check landed; six items remain below. |
 
 ## Foundation before the agent weeks
 
@@ -326,15 +326,54 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Full suite and scripted eval run on this commit.
 - [x] Live model path fixed, see "Model configuration" below.
 
-### Post-plan backlog (0 of 7 started)
+### Post-plan backlog (1 of 7 done)
 
-- axe-core cross-check for tap targets and landmark structure.
+- [x] axe-core cross-check for tap targets and landmark structure — see below.
 - Calibrate heuristic weights against human ratings.
 - Screenshot capture for visual documentation in reports.
 - Interactive mode with real-time persona switching.
 - ML model in place of the rule-based scoring functions.
 - Web UI wrapper (Flask/FastAPI).
 - Publish to PyPI.
+
+### Backlog item 1 — tap targets and landmarks (done)
+
+The audit now measures what 2.5.8 and the landmark rules ask about, and the same
+page is checked against axe-core.
+
+- `_MEASURE_JS` section 15 reports one rectangle per visible interactive
+  element (`tap_targets`) plus raw landmark counts (`landmarks`, semantic tags
+  unioned with matching ARIA roles, each element counted once).
+- `ui_auditer/a11y.py` holds the verdicts, so they are testable without a
+  browser: `MIN_TARGET_PX = 24`, `is_undersized()` (either dimension, links
+  laid out inline exempt), `small_targets()` (smallest area first),
+  `landmark_findings()` (exactly one `main`, at least one `nav`), and the
+  `summary()` record the reporter and the script both read.
+- The extraction table reports `Tap targets  N measured, M under 24px` and the
+  landmark counts. Nothing is scored, so persona scores and everything derived
+  from them are unchanged.
+- `scripts/axe_crosscheck.py --rules structure` runs axe's `target-size`,
+  `landmark-one-main`, `landmark-no-duplicate-main` and `region` rules together
+  with `_MEASURE_JS` in one page, then checks agreement: every element axe
+  flags as undersized must also fail our rule on the rectangle measured there,
+  and both landmark rules must agree with our `main` count. `--rules all` runs
+  contrast and structure; the default is still contrast alone.
+
+Verified on 2026-12-02 against axe-core 4.10.2 on
+`tests/fixtures/a11y_page.html` (a 16×16 button, a 44×44 button, an inline link
+in a sentence, and no `main`):
+
+| Check | axe | ui-auditer |
+|---|---|---|
+| `target-size` | 1 node (`.tiny`, 16×16) | 1 of 5 measured under 24px, 3 inline-exempt |
+| `landmark-one-main` | violated | violated (`main` count 0) |
+| `landmark-no-duplicate-main` | passed | passed |
+| `region` | 1 node | not implemented, printed as coverage |
+
+Both modes exit 0, and the contrast cross-check still agrees to 0.01
+(axe 2.84 vs ours 2.85). Two limits are recorded in the README: 2.5.8's
+spacing exemption is not modelled, and only `main`/`nav` are asserted while the
+other landmarks are counted and reported.
 
 ## Model configuration (fixed 2026-12-01)
 
@@ -372,8 +411,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **277 tests collected.**
-- Full suite: **277 passed**.
+- **301 tests collected.**
+- Full suite: **301 passed**.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`

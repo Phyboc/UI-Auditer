@@ -454,6 +454,8 @@ Every dimension is computed from the rendered page rather than estimated from th
 | Signal | How it is measured |
 |---|---|
 | **Contrast** | For each visible text style, the text colour is paired with the effective background (walking up through transparent ancestors). WCAG 2.1 relative luminance gives a ratio, checked against the persona's `min_contrast_ratio` — relaxed by the WCAG 2/3 factor to 3:1 for large text (>=24px, or >=18.66px bold). The colour-scheme score is 60% dark/light match and 40% contrast compliance. |
+| **Target size** | Every visible interactive control is measured from its bounding box. Anything under 24×24 CSS px (WCAG 2.2 SC 2.5.8) is reported, except links laid out inline — the standard's inline exception. A finding, not a score input. |
+| **Landmarks** | Landmark regions are counted from semantic tags and matching ARIA roles. No `<main>` (or more than one) and no `<nav>` each produce a finding. |
 | **Typography** | Font sizes are weighted by visible character count, so a small footer cannot outweigh body copy. |
 | **Density** | Sum of text-node line boxes divided by page area, clipped to the viewport and capped at 1.0, so nested elements are not counted twice. |
 | **Motion** | `document.getAnimations()` plus declared keyframe animations. CSS transitions (hover/focus styling) are ignored. |
@@ -463,6 +465,8 @@ Every dimension is computed from the rendered page rather than estimated from th
 
 - Contrast is sampled per text style, not per element, so one flagged style can stand for many elements. `scripts/axe_crosscheck.py` verifies the maths against axe-core, but the two deliberately report at different granularity.
 - The large-text exception scales the persona floor by 2/3 rather than using WCAG's absolute 3:1, so a strict floor relaxes more in absolute terms (elderly 7.0:1 → 4.67:1, slightly stricter than WCAG AAA's 4.5:1).
+- Tap-target reporting applies 2.5.8's inline exemption but not its spacing exemption, so a small control that is well separated from its neighbours is still listed. `scripts/axe_crosscheck.py --rules structure` checks the verdicts against axe-core on the same page.
+- Landmark findings assert only `main` and `nav`. `<header>`, `<footer>`, `<aside>`, `<form>` and `<section>` are counted and reported, not graded, and axe's `region` rule (all content inside a landmark) is not implemented — the cross-check prints it as axe coverage.
 - Dealbreaker signals are proxies, not detectors: `large_blocks_of_text` counts the longest single text node (a wall of text split into short paragraphs is missed), `infinite_scrolling_feeds` uses page height >=6x viewport, `pop_up_advertisements` / `unskippable_onboarding_modals` only see fixed overlays covering half the viewport at load, and `hidden_navigation` only sees a hidden `nav` element.
 - Personas are literature-informed, not empirically validated; the dimension weights are hand-set rather than calibrated against human ratings.
 - `--crawl` follows same-origin links found on the start page only — one level deep, no sitemap, and no JavaScript-discovered routes. Screenshots are not captured yet.
@@ -486,8 +490,9 @@ python -m pytest tests/ -v --tb=short
 # End-to-end extraction against a local fixture (needs Chromium; skips without it)
 python -m pytest tests/test_integration.py -v
 
-# Cross-check the contrast maths against axe-core (CDN, or pass --axe path/to/axe.min.js)
+# Cross-check contrast and structure against axe-core (CDN, or --axe path/to/axe.min.js)
 python scripts/axe_crosscheck.py tests/fixtures/contrast_page.html
+python scripts/axe_crosscheck.py tests/fixtures/a11y_page.html --rules structure
 
 # Before/after score distribution over a sample of live pages
 python scripts/distribution.py --limit 24
@@ -547,6 +552,7 @@ web_auditer/                # this checkout
 │   ├── 🛡️  policy.py          # Same-origin allowlist and read-only click policy
 │   ├── 📜 _MEASURE_JS.py     # Injected measurement script shared by audit and agent
 │   ├── 🎨 contrast.py        # WCAG 2.1 colour parsing, luminance and contrast ratios
+│   ├── ♿ a11y.py            # Tap-target minimum and landmark structure findings
 │   ├── 📊 scorer.py          # Heuristic engine — scores properties against persona rules
 │   ├── 📄 reporter.py        # Rich terminal renderer — tables, panels, colour bars
 │   ├── 🤖 advisor.py         # LLM advisor — generates CSS fix suggestions & writes to file
@@ -557,6 +563,7 @@ web_auditer/                # this checkout
 │   ├── 🔧 conftest.py        # Shared test fixtures
 │   ├── 🧪 test_scorer.py     # Scoring rules, contrast blending, dealbreakers
 │   ├── 🧪 test_contrast.py   # WCAG luminance and ratio maths
+│   ├── 🧪 test_a11y.py       # Tap-target minimum and landmark findings
 │   ├── 🧪 test_extractor.py  # UIProperties dataclass
 │   ├── 🧪 test_advisor.py    # LLM advisor parsing and CSS output
 │   ├── 🧪 test_fixer.py      # Closed-loop keep/drop logic
@@ -565,7 +572,7 @@ web_auditer/                # this checkout
 │   ├── 🧪 test_integration.py # Real Chromium against fixtures/
 │   └── 📁 fixtures/          # Audit and contrast fixture pages
 ├── 📁 evals/
-│   ├── 🧪 tasks.py           # Eight fixture journeys and their success checks
+│   ├── 🧪 tasks.py           # Eleven fixture journeys and their success checks
 │   ├── 🏃 harness.py         # Runs tasks, verifies outcomes, aggregates metrics
 │   ├── 🛡️  safety.py          # Off-origin navigation and destructive-click probe
 │   └── ▶️  run.py             # python -m evals.run — scripted or live
@@ -632,22 +639,22 @@ decision record.
 - [x] pip‑installable package with `ui-auditer` CLI entry point
 - [x] WCAG large-text contrast exception (3:1 for >=24px or >=18.66px bold)
 - [x] axe-core contrast cross-check and a before/after distribution over 24 live pages
+- [x] Tap-target and landmark measurement, cross-checked against axe-core's `target-size` and landmark rules
 - [x] `--compare` — all five personas from a single render
 - [x] `--apply` — closed-loop verification: render each suggested rule, keep only the ones that hold the score
 - [x] `--crawl N` + `--fail-under N`, with a GitHub Actions workflow
 - [x] Element annotations on low-contrast findings (`worst 2.85:1 at p.intro`)
 - [x] `--agent TASK` — model-driven browser walks with per-landing grades and stuck detection
 - [x] Same-origin/read-only allowlist with `--allow-origin` and `--allow-destructive`
-- [x] Agent evaluation harness — eight fixture tasks, page-verified success, live model runs, and a safety probe
+- [x] Agent evaluation harness — eleven fixture tasks, page-verified success, live model runs, and a safety probe
 - [x] `--max-steps` — the agent's step budget is a flag, not a constant
 - [x] Actionable LLM errors — a retired model slug names the slug and the fix, and an evaluation that measured nothing exits non-zero
 - [x] `--deny-path` — path-level denials inside an allowed origin, checked before a link is followed
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
-- [x] 277 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 301 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### 🔜 Planned
-- [ ] 🔍 axe-core cross-check for tap targets and landmark structure
 - [ ] 📊 Calibrate heuristic weights against human ratings (pairwise study)
 - [ ] 📸 Screenshot capture for visual documentation in reports
 - [ ] 🖥️ Interactive mode — real‑time persona switching

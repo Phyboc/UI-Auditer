@@ -50,6 +50,11 @@ class UIProperties:
     # Same-origin links found on the page, used by ``--crawl``. Collected here
     # so crawling reuses the render the audit already paid for.
     same_origin_links: list[str] = field(default_factory=list)
+    # Accessibility structure from the same render: one rectangle per
+    # interactive element and the raw landmark counts. ``a11y.py`` turns them
+    # into findings; nothing here decides pass or fail.
+    tap_targets: list[dict] = field(default_factory=list)
+    landmarks: dict[str, int] = field(default_factory=dict)
 
 def _properties_from(features: dict, url: str, title: str) -> UIProperties:
     """Turn a raw ``_MEASURE_JS`` payload into ``UIProperties``.
@@ -200,3 +205,5 @@ if __name__ == "__main__":
     print(f"Autoplay media:     {props.autoplay_media}")
     print(f"Hidden navigation:  {props.hidden_navigation}")
     print(f"Same-origin links:  {len(props.same_origin_links)}")
+    print(f"Tap targets:        {len(props.tap_targets)} measured")
+    print(f"Landmarks:          {props.landmarks or '—'}")
