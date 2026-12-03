@@ -1,4 +1,4 @@
-# Screenshots
+ # Screenshots
 
 The README links four images. This file is the runbook for producing them:
 what to run, what the frame must contain, and where the file goes.
@@ -55,7 +55,7 @@ The frame must show:
 
 - the page title and the overall score + letter grade panel;
 - the five-row dimension table with score bars;
-- the finding rows **Tap targets** (`5 measured, 1 under 24px (3 inline-exempt)`)
+- the finding rows **Tap targets** (`6 measured, 2 under 24px (4 inline-exempt)`)
   and **Landmarks**, so the a11y section is documented visually;
 - at least one recommendation line.
 
@@ -82,9 +82,9 @@ The frame must show:
 - the final verdict line (finished, not stuck).
 
 This shot needs `LLM_API_KEY`. If the free tier answers `429`, the automated
-script's `ScriptedLLM` version of the same run is the offline substitute — it
-is labelled scripted in the script, and is what the committed image currently
-shows.
+script's `ScriptedLLM` version of the same run is the offline substitute, and
+is what the committed image currently shows. The frame itself carries no
+"scripted" label, so replace it with a live capture once one completes.
 
 ### `docs/screenshots/eval.png`
 

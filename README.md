@@ -210,6 +210,8 @@ ui-auditer https://example.com --compare
 ui-auditer https://www.python.org --crawl 2 --persona elderly
 ```
 
+![Audit report](docs/screenshots/audit-report.png)
+
 ### Closed-loop fix verification
 
 `--fix` proposes rules; `--apply` proves them:
@@ -255,6 +257,8 @@ the landings, and whether the run finished or got stuck:
 ui-auditer https://example.com --persona elderly \
   --agent "Sign up with agent@example.com and reach the pricing page."
 ```
+
+![Agent run](docs/screenshots/agent-run.png)
 
 The default policy is **read-only and same-origin**: the agent may visit the
 origin it starts on and click ordinary controls, but a click whose accessible
@@ -311,6 +315,8 @@ ui-auditer https://example.com --agent "Delete the draft" --max-steps 20
 | `neurodivergent` | Neurodivergent Focus Optimizer | Pastel / low‑stim | 13–16px | Moderate | No | 5.0:1 |
 
 Each persona includes **dealbreakers** — patterns that tank the score (e.g., auto‑playing videos for neurodivergent users, excessive whitespace for corporate).
+
+![Five-persona comparison](docs/screenshots/compare.png)
 
 ### AI‑Powered Fix Suggestions
 
@@ -557,12 +563,16 @@ a task look flaky or count as a success. `--fake` is deterministic and runs in C
 reproduced with `--model`, and a run where every task errored exits non-zero:
 a summary that measured nothing is not a 0% success rate.
 
+![Scripted evaluation](docs/screenshots/eval.png)
+
 **Test coverage:**
 
 | Module | Tests | What's covered |
 |---|---|---|
+| `test_a11y.py` | 24 | WCAG 24px minimum and the inline exemption, landmark findings, and the summary record the reporter and axe cross-check share |
 | `test_advisor.py` | 29 | JSON parsing, fallback suggestions, model resolution, provider errors, tool-enabled model calls |
 | `test_agent.py` | 42 | Refs, snapshots, tools, allowlist, denied-path and submit-gate policy, stuck detection, silent-turn recovery, loop, page scores |
+| `test_calibration.py` | 37 | Weight resolution, the simplex fit of five weights and the dealbreaker penalty, MAE and rank metrics, held-out refits, ratings-file validation |
 | `test_cli.py` | 30 | Flag wiring for audit, crawl, compare, apply, agent, allowlist, denied-path, deny-submit and step-budget paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
 | `test_eval.py` | 23 | Agent task checks, page-verified success, aggregation, repeat stability, errored-run handling, safety probe, policy blocks, live wiring, no-data guard, scripted fixture suite |
