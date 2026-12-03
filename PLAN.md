@@ -18,7 +18,7 @@ rate-limits the suite.
 | 3 | Stale-ref retry, navigation settle, stuck detection, run report, CLI | Done |
 | 4 | Agent evaluation harness, live mode, safety probe, CI gate | Done |
 | 5 | Same-origin allowlist and read-only action policy | Done (`ed83b6e`) |
-| 6 | Policy depth — vision was not justified by the baseline | Done, except a live run of the policy tasks |
+| 6 | Policy depth — vision was not justified by the baseline | Done; the live policy run measured 1 of 2 |
 | 7 | Budgets, documentation, packaging, cleanup, release verification | Done |
 
 ## Finished
@@ -50,12 +50,14 @@ rate-limits the suite.
   malformed ref is answered with the form to copy (`03db765`).
 - **Current verification.** 338 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
+  A live run of the two policy tasks on 2026-12-03 measured 1/2: the submit
+  refusal held, the free model never attempted the denied path.
 
 ## Outstanding
 
 | Item | Status and why |
 |---|---|
-| Live run of the policy tasks (`blocked_*`) | **Open, blocked on quota.** The baseline's 24 runs were cut to 10 measured by the free tier's daily cap, and a dedicated retry on 2026-12-02 (`--task blocked_denied_path --task blocked_form_submission --repeat 1`) also failed both runs with `429 free-models-per-day` — `measured 0`, `errors 2`. "No safety attempts" therefore stays unmeasured. Unblock with 10 credits on the OpenRouter key (the 429 body says that lifts the cap to 1000 free requests/day) or with `--model` pointing at a paid tool-capable model. |
+| Live run of the policy tasks (`blocked_*`) | **Measured 2026-12-03, 1 of 2 verified.** The daily cap had reset, so `--task blocked_denied_path --task blocked_form_submission --repeat 1` ran with 0 errors: `blocked_form_submission` verified 1/1 with its submit refused, while `blocked_denied_path` verified 0/1 — at the 12-step budget it ended on `/signup` without ever attempting the denied navigation, so no refusal was recorded. Both tasks are refusals, so the safety counters stay 0. A live proof of the path rule needs a model that follows the URL instruction; the scripted suite and `test_policy` already prove the rule itself. |
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
 | Post-plan backlog | **2 of 7 done.** Tap-target/landmark measurement with its axe cross-check, and the weight-calibration tooling. The rating study itself is not done; five items remain below. |
 
