@@ -6,6 +6,7 @@ Chromium missing means skip, not fail, as in test_integration.
 """
 
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -493,3 +494,34 @@ class TestPageScores:
         assert all("error" in entry for entry in entries)
         assert "page went away" in entries[0]["error"]
         assert "grade" not in entries[0]
+
+    def test_each_landing_is_saved_as_a_screenshot(self, tools, site,
+                                                  elderly_persona, tmp_path):
+        script = [
+            {"id": "1", "name": "click", "arguments": {"ref": "button:Accept#0"}},
+            {"id": "2", "name": "finish", "arguments": {"success": True, "summary": "ok"}},
+        ]
+        result = run_task("dismiss the banner", site + "/", tools,
+                          llm=self._scripted(script), persona=elderly_persona,
+                          screenshot_dir=tmp_path / "shots")
+
+        shots = [entry["screenshot"] for entry in result["page_scores"]]
+        assert [Path(path).name for path in shots] == ["step-00.png", "step-01.png"]
+        assert all(Path(path).is_file() for path in shots)
+
+    def test_a_failed_screenshot_is_recorded_not_raised(
+            self, tools, site, elderly_persona, tmp_path, monkeypatch):
+        def boom(**kwargs):
+            raise RuntimeError("snapshot failed")
+
+        monkeypatch.setattr(tools.page, "screenshot", boom)
+        script = [
+            {"id": "1", "name": "finish", "arguments": {"success": True, "summary": "ok"}},
+        ]
+        result = run_task("stay on the page", site + "/", tools,
+                          llm=self._scripted(script), persona=elderly_persona,
+                          screenshot_dir=tmp_path)
+
+        entry = result["page_scores"][0]
+        assert "screenshot" not in entry
+        assert "snapshot failed" in entry["screenshot_error"]

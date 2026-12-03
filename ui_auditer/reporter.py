@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -317,6 +319,11 @@ def print_run_report(result: dict) -> None:
                        style="red")
     verdict.append(f"  final url: {result.get('final_url') or '—'}\n", style="dim")
     verdict.append(f"  steps taken: {len(steps)}", style="dim")
+    shots = [entry for entry in (result.get("page_scores") or [])
+             if entry.get("screenshot")]
+    if shots:
+        directory = Path(shots[0]["screenshot"]).parent
+        verdict.append(f"\n  screenshots: {len(shots)} in {directory}", style="dim")
     console.print(Panel(verdict, title="[bold]Run[/bold]",
                         border_style="cyan", expand=True))
 

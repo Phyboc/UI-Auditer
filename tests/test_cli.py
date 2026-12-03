@@ -359,6 +359,16 @@ class TestAgent:
         run = _run("example.com", "--json", "--agent", "sign up", "--fail-under", "50")
         assert run.exit_code == 1
 
+    def test_screenshots_require_the_agent(self):
+        result = _run("example.com", "--screenshots", "shots")
+        assert result.exit_code == 1
+        assert "require --agent" in result.output
+
+    def test_screenshots_reach_the_runner(self, agent_run):
+        calls, _ = agent_run
+        _run("example.com", "--agent", "sign up", "--screenshots", "shots")
+        assert calls[0]["kwargs"]["screenshot_dir"] == "shots"
+
     def test_max_steps_reaches_the_runner(self, agent_run):
         calls, _ = agent_run
         _run("example.com", "--agent", "sign up", "--max-steps", "5")

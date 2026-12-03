@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
@@ -335,10 +336,13 @@ class PageScores:
     ending the run: a gap in the report beats no report.
     """
 
-    def __init__(self, tools: BrowserTools, persona: dict):
+    def __init__(self, tools: BrowserTools, persona: dict,
+                 screenshot_dir: str | Path | None = None):
         self.tools = tools
         self.persona = persona
         self.entries: list[dict] = []
+        # Opt-in: a run without a directory pays for no screenshots at all.
+        self.screenshot_dir = Path(screenshot_dir) if screenshot_dir else None
 
     def record(self, step: int, action: str) -> dict:
         entry: dict = {"step": step, "action": action, "url": self.tools.url}
@@ -355,8 +359,30 @@ class PageScores:
                 "breakdown": result["breakdown"],
                 "dealbreakers": result["dealbreakers_triggered"],
             })
+        if self.screenshot_dir is not None:
+            self._capture(step, entry)
         self.entries.append(entry)
         return entry
+
+    def _capture(self, step: int, entry: dict) -> None:
+        """Save the landing as ``step-NN.png``, next to a failure note.
+
+        A screenshot is documentation, not a measurement: a page that renders
+        but cannot be captured keeps its score and records why the image is
+        missing instead of ending the run.
+        """
+        path = self.screenshot_dir / f"step-{step:02d}.png"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self.tools.page.screenshot(
+                path=str(path), full_page=True, animations="disabled"
+            )
+        except Exception as exc:  # noqa: BLE001 - see the method docstring
+            entry["screenshot_error"] = (
+                f"{type(exc).__name__}: {str(exc).splitlines()[0][:200]}"
+            )
+        else:
+            entry["screenshot"] = str(path)
 
 
 def _page_key(url: str, refs: list[dict]) -> str:
@@ -467,6 +493,7 @@ def run_task(
     limit: int = 60,
     on_step=None,
     persona: dict | None = None,
+    screenshot_dir: str | Path | None = None,
 ) -> dict:
     """Let a model drive ``tools`` until it calls finish, or the budget runs out.
 
@@ -477,12 +504,17 @@ def run_task(
     measured in place and graded, and the result carries one ``page_scores``
     entry per landing. Without a persona nothing is measured at all.
 
+    With ``screenshot_dir``, each landing is also saved as a full-page PNG
+    (``step-00.png`` for the entry page), and its path is recorded on the
+    landing. A capture that fails is noted instead of ending the run.
+
     A model that keeps issuing the same action, or keeps clicking without the
     page changing, is stopped early and named in ``stuck``; the last step then
     carries a ``stuck`` key of its own.
     """
     tools.navigate(url)
-    board = PageScores(tools, persona) if persona else None
+    board = (PageScores(tools, persona, screenshot_dir=screenshot_dir)
+             if persona else None)
     if board is not None:
         board.record(0, "navigate")  # the entry page is a landing too
 

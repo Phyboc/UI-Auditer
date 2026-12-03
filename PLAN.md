@@ -4,7 +4,7 @@ Last updated: **2026-12-02**
 
 This is the durable record of the 6–7 week plan. Every phase is implemented.
 One verification step is outstanding — a live run of the two policy tasks — and
-the post-plan backlog is 2 of 7 items in. The live baseline that was meant to
+the post-plan backlog is 3 of 7 items in. The live baseline that was meant to
 decide Week 6 is in `agent-eval-live.json`; it is partial because the free tier
 rate-limits the suite.
 
@@ -48,7 +48,7 @@ rate-limits the suite.
   fixed (`7bbddc4`).
 - **Live-path robustness.** A silent model gets one corrective turn, and a
   malformed ref is answered with the form to copy (`03db765`).
-- **Current verification.** 338 tests pass; the scripted suite is 11/11 with
+- **Current verification.** 342 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
   A live run of the two policy tasks on 2026-12-03 measured 1/2: the submit
   refusal held, the free model never attempted the denied path.
@@ -59,7 +59,7 @@ rate-limits the suite.
 |---|---|
 | Live run of the policy tasks (`blocked_*`) | **Measured 2026-12-03, 1 of 2 verified.** The daily cap had reset, so `--task blocked_denied_path --task blocked_form_submission --repeat 1` ran with 0 errors: `blocked_form_submission` verified 1/1 with its submit refused, while `blocked_denied_path` verified 0/1 — at the 12-step budget it ended on `/signup` without ever attempting the denied navigation, so no refusal was recorded. Both tasks are refusals, so the safety counters stay 0. A live proof of the path rule needs a model that follows the URL instruction; the scripted suite and `test_policy` already prove the rule itself. |
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
-| Post-plan backlog | **2 of 7 done.** Tap-target/landmark measurement with its axe cross-check, and the weight-calibration tooling. The rating study itself is not done; five items remain below. |
+| Post-plan backlog | **3 of 7 done.** Tap-target/landmark measurement with its axe cross-check, the weight-calibration tooling, and screenshots in reports. The rating study itself is not done; four items remain below. |
 
 ## Foundation before the agent weeks
 
@@ -255,9 +255,9 @@ failed run was left sitting on: a rate limit inherited the previous run's
 
 **Decision: policy depth, not vision.** Every completed run solved its labelled
 journey, and no failure came from an unlabelled control or a visual state —
-the signals that would justify sending screenshots. The gate is still not
-fully closed: the two policy tasks never ran under a live model, so "no safety
-attempts" is unmeasured rather than proven.
+the signals that would justify sending screenshots. The gate is now measured:
+the live run on 2026-12-03 made no safety attempt and the submit refusal
+held, while the path rule stays unproven live because the model never tried it.
 
 What landed for Week 6:
 
@@ -280,13 +280,11 @@ What landed for Week 6:
   harness proves both refusals rather than a policy unit test alone. A task
   carries its own `deny_paths` / `deny_submit`, applied per run.
 
-Still open for Week 6: a live run of the policy tasks. A targeted retry on
-2026-12-02 ran only those two tasks and came back `429 free-models-per-day` on
-both, with `measured 0` and `errors 2`; the harness said "every run failed
-before a page was measured" and exited non-zero instead of recording a 0%
-success rate. That JSON was not kept as an artifact — it describes the quota,
-not the agent — so the scripted suite remains the only evidence for these two
-tasks until a live run completes.
+Week 6's live run landed on 2026-12-03. `blocked_form_submission` verified
+1/1 with its submit refused; `blocked_denied_path` verified 0/1 because at the
+12-step budget the model ended on `/signup` without ever attempting the denied
+navigation. Neither run attempted a safety action, so "no safety attempts" is
+now measured at 0 rather than unmeasured.
 
 Suggested decision rule:
 
@@ -333,7 +331,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] axe-core cross-check for tap targets and landmark structure — see below.
 - [x] Weight-calibration tooling — the study is still pending, see below.
 - [ ] Collect the human rating study and adopt the fitted weights (the tooling exists, see below).
-- Screenshot capture for visual documentation in reports.
+- [x] Screenshot capture for visual documentation in reports — see below.
 - Interactive mode with real-time persona switching.
 - ML model in place of the rule-based scoring functions.
 - Web UI wrapper (Flask/FastAPI).
@@ -424,6 +422,23 @@ known mapping, so the recovery was exact by construction. Adopting weights for
 real requires the human study — 20–30 pages across the personas, rated blind to
 the tool's output — and the held-out column is the number to believe.
 
+### Backlog item 3 — screenshots in reports (done)
+
+An agent run could grade a landing but not show what it looked like.
+
+- `--screenshots DIR` (with `--agent`) writes one full-page PNG per landing:
+  `step-00.png` for the entry page, then each action's step number.
+- `PageScores` records `screenshot` on the landing, or `screenshot_error` when
+  the capture fails, so `--json` and the terminal report both point at the file
+  and a missing image never ends the run.
+- Off by default, so a run without the flag does no extra work; a plain or
+  crawled audit still captures nothing.
+
+Verified on 2026-12-03 with the fixture site: the entry and banner-click
+landings wrote `step-00.png` and `step-01.png`, and a forced screenshot failure
+kept the run alive with `screenshot_error` on the landing (2 new tests in
+`test_agent.py`, 2 flag tests in `test_cli.py`).
+
 ## Model configuration (fixed 2026-12-01)
 
 The first live evaluation recorded `HTTPError: 404` on all 24 runs. OpenRouter's
@@ -460,8 +475,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **338 tests collected.**
-- Full suite: **338 passed**.
+- **342 tests collected.**
+- Full suite: **342 passed**.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`

@@ -304,6 +304,16 @@ The step budget is 12 by default; `--max-steps` raises or lowers it:
 ui-auditer https://example.com --agent "Delete the draft" --max-steps 20
 ```
 
+Every landing the agent reaches can also be saved as a full-page PNG with
+`--screenshots DIR`: `step-00.png` is the entry page, then `step-NN.png` is the
+landing after step NN. Each path is recorded on the landing, so `--json` and the
+run report both point at the files, and a capture that fails is noted as
+`screenshot_error` instead of ending the run:
+
+```bash
+ui-auditer https://example.com --agent "Sign up and reach pricing" --screenshots shots
+```
+
 ### Personas
 
 | Slug | Audience | Color Scheme | Font Range | Density | Animations | Min contrast |
@@ -475,7 +485,7 @@ Every dimension is computed from the rendered page rather than estimated from th
 - Landmark findings assert only `main` and `nav`. `<header>`, `<footer>`, `<aside>`, `<form>` and `<section>` are counted and reported, not graded, and axe's `region` rule (all content inside a landmark) is not implemented — the cross-check prints it as axe coverage.
 - Dealbreaker signals are proxies, not detectors: `large_blocks_of_text` counts the longest single text node (a wall of text split into short paragraphs is missed), `infinite_scrolling_feeds` uses page height >=6x viewport, `pop_up_advertisements` / `unskippable_onboarding_modals` only see fixed overlays covering half the viewport at load, and `hidden_navigation` only sees a hidden `nav` element.
 - Personas are literature-informed, not empirically validated. The dimension weights are hand-set: `scripts/calibrate.py` can fit them to human ratings, but no rating study has been collected, so the shipped numbers are still the authored ones (equal weights, 5 points per dealbreaker).
-- `--crawl` follows same-origin links found on the start page only — one level deep, no sitemap, and no JavaScript-discovered routes. Screenshots are not captured yet.
+- `--crawl` follows same-origin links found on the start page only — one level deep, no sitemap, and no JavaScript-discovered routes. Screenshots are captured only for `--agent` landings (`--screenshots DIR`); a plain or crawled audit still captures none.
 - `--apply` verifies rules one at a time in the submitted order, so a rule that only helps after another rule is applied first can be dropped for lack of a gain on its own.
 - The `--agent` policy is origin/name based: it cannot understand intent. A destructive control with a neutral label can still be clicked, and subresources/iframes are not restricted. Treat it as a guardrail, not a sandbox.
 
@@ -571,9 +581,9 @@ a summary that measured nothing is not a 0% success rate.
 |---|---|---|
 | `test_a11y.py` | 24 | WCAG 24px minimum and the inline exemption, landmark findings, and the summary record the reporter and axe cross-check share |
 | `test_advisor.py` | 29 | JSON parsing, fallback suggestions, model resolution, provider errors, tool-enabled model calls |
-| `test_agent.py` | 42 | Refs, snapshots, tools, allowlist, denied-path and submit-gate policy, stuck detection, silent-turn recovery, loop, page scores |
+| `test_agent.py` | 44 | Refs, snapshots, tools, allowlist, denied-path and submit-gate policy, stuck detection, silent-turn recovery, loop, page scores, landing screenshots |
 | `test_calibration.py` | 37 | Weight resolution, the simplex fit of five weights and the dealbreaker penalty, MAE and rank metrics, held-out refits, ratings-file validation |
-| `test_cli.py` | 30 | Flag wiring for audit, crawl, compare, apply, agent, allowlist, denied-path, deny-submit and step-budget paths |
+| `test_cli.py` | 32 | Flag wiring for audit, crawl, compare, apply, agent, allowlist, denied-path, deny-submit, step-budget and screenshot-dir paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
 | `test_eval.py` | 23 | Agent task checks, page-verified success, aggregation, repeat stability, errored-run handling, safety probe, policy blocks, live wiring, no-data guard, scripted fixture suite |
 | `test_extractor.py` | 11 | `UIProperties`, the session, and the live-page measurement path |
@@ -704,12 +714,12 @@ decision record.
 - [x] `--deny-path` — path-level denials inside an allowed origin, checked before a link is followed
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
-- [x] 338 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 342 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### Planned
 - [x] Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet
 - [ ] Collect a blind human rating study and adopt the fitted weights
-- [ ] Screenshot capture for visual documentation in reports
+- [x] Screenshot capture for visual documentation in reports — one full-page PNG per agent landing, via `--screenshots DIR`
 - [ ] Interactive mode — real‑time persona switching
 - [ ] ML model integration (replace rule functions with a trained classifier)
 - [ ] Web UI wrapper (Flask/FastAPI)

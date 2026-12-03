@@ -95,7 +95,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
                        allow_destructive: bool = False,
                        deny_paths: tuple[str, ...] = (),
                        deny_submit: bool = False,
-                       max_steps: int = 12) -> dict:
+                       max_steps: int = 12,
+                       screenshot_dir: str | None = None) -> dict:
     """Drive the site once with a model and return ``run_task``'s result."""
     try:
         policy = ActionPolicy.for_start(url).with_origins(
@@ -116,7 +117,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
             try:
                 session.open()
                 return run_task(task, url, BrowserTools(session, policy=policy),
-                                persona=persona, max_steps=max_steps)
+                                persona=persona, max_steps=max_steps,
+                                screenshot_dir=screenshot_dir)
             except RuntimeError as exc:
                 # Setup problems (Playwright / Chromium missing) already carry the fix.
                 console.print(f"[red]Cannot run the agent:[/red] {exc}")
@@ -154,13 +156,15 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
               help="Refuse clicks that submit a form (default: allowed).")
 @click.option("--max-steps", "max_steps", type=click.IntRange(min=1), default=12,
               show_default=True, help="Step budget for --agent.")
+@click.option("--screenshots", "screenshot_dir", default=None, metavar="DIR",
+              help="With --agent: save a full-page PNG of every landing to DIR.")
 @click.option("--fail-under", "fail_under", type=click.INT, default=None,
               help="Exit with status 1 when any audited page scores below this.")
 @click.option("--output", "-o", "output_path", default=None,
               help="Output path for suggested CSS fixes (default: suggested_fixes.css).")
 def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, crawl,
          agent_task, allow_origins, allow_destructive, deny_paths, deny_submit,
-         max_steps, fail_under, output_path):
+         max_steps, screenshot_dir, fail_under, output_path):
     """Evaluate a webpage's UI against a target audience persona."""
 
     console.quiet = bool(output_json)  # keep stdout clean for piping
@@ -170,9 +174,10 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
         sys.exit(1)
 
     if not agent_task and (allow_origins or allow_destructive or deny_paths
-                           or deny_submit):
+                           or deny_submit or screenshot_dir):
         console.print("[red]These flags require --agent: --allow-origin, "
-                      "--allow-destructive, --deny-path, --deny-submit.[/red]")
+                      "--allow-destructive, --deny-path, --deny-submit, "
+                      "--screenshots.[/red]")
         sys.exit(1)
 
     url = _normalise_url(url)
@@ -195,7 +200,8 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
             sys.exit(1)
         run = _run_agent_or_exit(url, agent_task, persona_data, timeout,
                                  allow_origins, allow_destructive, deny_paths,
-                                 deny_submit, max_steps)
+                                 deny_submit, max_steps,
+                                 screenshot_dir=screenshot_dir)
         if output_json:
             print(json.dumps({"agent": run}, indent=2))
         else:
