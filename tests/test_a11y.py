@@ -8,6 +8,7 @@ import pytest
 
 from ui_auditer.a11y import (
     MIN_TARGET_PX,
+    is_spacing_exempt,
     is_undersized,
     landmark_findings,
     region_findings,
@@ -16,8 +17,13 @@ from ui_auditer.a11y import (
 )
 
 
-def target(width, height, inline=False, selector="button#x"):
-    return {"selector": selector, "width": width, "height": height, "inline": inline}
+def target(width, height, inline=False, selector="button#x", x=None, y=None):
+    result = {"selector": selector, "width": width, "height": height, "inline": inline}
+    if x is not None:
+        result["x"] = x
+    if y is not None:
+        result["y"] = y
+    return result
 
 
 class TestIsUndersized:
@@ -73,6 +79,50 @@ class TestSmallTargets:
     def test_empty_and_none_inputs(self):
         assert small_targets([]) == []
         assert small_targets(None) == []
+
+
+class TestSpacingExemption:
+    def test_a_lone_small_target_passes_on_spacing(self):
+        lone = target(16, 16, x=100, y=100)
+        assert is_spacing_exempt(lone, [lone]) is True
+        assert small_targets([lone]) == []
+
+    def test_a_neighbour_inside_the_circle_fails(self):
+        # The fixture's geometry: .tiny ends 3.86px before .roomy begins, so
+        # its 12px radius reaches into the big button.
+        tiny = target(16, 16, x=24, y=126.5)
+        roomy = target(44, 44, x=43.86, y=113)
+        assert is_spacing_exempt(tiny, [tiny, roomy]) is False
+        assert [t["width"] for t in small_targets([tiny, roomy])] == [16]
+
+    def test_circles_of_two_small_targets_may_not_overlap(self):
+        first = target(16, 16, x=0, y=0)      # centre (8, 8)
+        second = target(16, 16, x=20, y=0)    # centre (28, 8): 20px apart
+        assert is_spacing_exempt(first, [first, second]) is False
+        assert is_spacing_exempt(second, [first, second]) is False
+
+    def test_circles_that_only_touch_do_not_intersect(self):
+        first = target(16, 16, x=0, y=0)
+        second = target(16, 16, x=24, y=0)    # centres exactly 24px apart
+        assert is_spacing_exempt(first, [first, second]) is True
+        assert small_targets([first, second]) == []
+
+    def test_missing_position_is_never_exempt(self):
+        unplaced = target(16, 16)
+        assert is_spacing_exempt(unplaced, [unplaced]) is False
+        assert small_targets([unplaced]) != []
+
+    def test_a_large_target_does_not_need_the_exception(self):
+        assert is_spacing_exempt(target(44, 44, x=0, y=0), []) is False
+
+    def test_an_inline_link_does_not_need_the_exception(self):
+        assert is_spacing_exempt(target(10, 10, inline=True, x=0, y=0), []) is False
+
+    def test_summary_separates_the_two_exemptions(self):
+        lone = target(16, 16, x=100, y=100)
+        result = summary([target(44, 44, x=0, y=0), lone], {"main": 1, "nav": 1})
+        assert result["small_count"] == 0
+        assert result["spacing_exempt"] == 1
 
 
 class TestLandmarkFindings:
@@ -140,6 +190,7 @@ class TestSummary:
         assert result["landmarks"] == {"main": 0, "nav": 1}
         assert len(result["landmark_findings"]) == 1
         assert result["small_targets"][0]["width"] == 16
+        assert result["spacing_exempt"] == 0
         assert result["outside_landmarks"] == 0
         assert result["region_findings"] == []
 

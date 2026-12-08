@@ -1,6 +1,6 @@
 # UI-Auditer — plan, status and decision record
 
-Last updated: **2026-12-08**
+Last updated: **2026-12-09**
 
 This is the durable record of the 6–7 week plan. Every phase is implemented.
 One verification step is outstanding — a live run of the two policy tasks — and
@@ -48,7 +48,11 @@ rate-limits the suite.
   fixed (`7bbddc4`).
 - **Live-path robustness.** A silent model gets one corrective turn, and a
   malformed ref is answered with the form to copy (`03db765`).
-- **Current verification.** 348 tests pass; the scripted suite is 11/11 with
+- **Accessibility follow-ups (2026-12-08/09).** Content outside every landmark
+  is measured and compared with axe's `region` rule, and tap-target reporting
+  applies 2.5.8's spacing exemption as well as its inline one. The audit still
+  scores nothing from either; they are findings only.
+- **Current verification.** 357 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
   A live run of the two policy tasks on 2026-12-03 measured 1/2: the submit
   refusal held, the free model never attempted the denied path.
@@ -329,16 +333,42 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 
 ### Post-plan backlog (3 of 8 done)
 
-- [x] axe-core cross-check for tap targets and landmark structure — see below.
+- [x] axe-core cross-check for tap targets, landmark structure and region coverage — see below.
 - [x] Weight-calibration tooling — the study is still pending, see below.
 - [ ] Collect the human rating study and adopt the fitted weights (the tooling exists, see below).
 - [x] Screenshot capture for visual documentation in reports — see below.
-- Interactive mode with real-time persona switching.
-- ML model in place of the rule-based scoring functions.
-- Web UI wrapper (Flask/FastAPI).
-- Publish to PyPI.
+- [ ] Interactive mode with real-time persona switching.
+- [ ] ML model in place of the rule-based scoring functions.
+- [ ] Web UI wrapper (Flask/FastAPI).
+- [ ] Publish to PyPI.
 
-### Backlog item 1 — tap targets and landmarks (done)
+### Remaining plan
+
+What is left, in the order it is worth doing:
+
+- **Human rating study (the open backlog item).** 20–30 pages per persona,
+  100+ rows, rated blind to the tool's output; then `scripts/calibrate.py` and
+  adopt only a fit that wins on the held-out column. The ML model below needs
+  the same labels, so this comes first.
+- **Live proof of `blocked_denied_path`.** The policy and the scripted guard
+  task already prove the refusal. The live run did not, because the free model
+  ended on `/signup` without following the URL instruction; it needs a model
+  that follows it, and a quota reset.
+- **Interactive mode.** A terminal loop that re-scores the rendered page when
+  the persona changes, reusing `Session.measure_current_page()` so no re-render
+  is paid for. No new dependency.
+- **ML model.** Replace the five rule thresholds with a classifier trained on
+  the rating study's labels, keeping the rule scorer as the fallback and as
+  the evaluation baseline.
+- **Web UI wrapper.** Flask/FastAPI around `extract`/`score`/the report data,
+  one page at a time; no agent features at first.
+- **Publish to PyPI.** Confirm the name, bump from 0.1.0 and use trusted
+  publishing; the wheel is already rebuilt and verified.
+
+Vision stays deferred, not rejected: revisit only if a gate run fails on an
+unlabelled control or a visual state.
+
+### Backlog item 1 — tap targets, landmarks and region (done)
 
 The audit now measures what 2.5.8 and the landmark rules ask about, and the same
 page is checked against axe-core.
@@ -348,10 +378,17 @@ page is checked against axe-core.
   unioned with matching ARIA roles, each element counted once).
 - `ui_auditer/a11y.py` holds the verdicts, so they are testable without a
   browser: `MIN_TARGET_PX = 24`, `is_undersized()` (either dimension, links
-  laid out inline exempt), `small_targets()` (smallest area first),
+  laid out inline exempt), `is_spacing_exempt()` (2.5.8's 24px-circle spacing
+  exception, checked against every other target), `small_targets()` (smallest
+  area first, after both exemptions),
   `landmark_findings()` (exactly one `main`, at least one `nav`),
   `region_findings()` (content with no landmark ancestor), and the
   `summary()` record the reporter and the script both read.
+- Section 15 reports each target's `x`/`y`, so `is_spacing_exempt()` can apply
+  2.5.8's other exception: a 24px circle centred on the target must not reach
+  another target's rectangle, nor another undersized target's circle. A target
+  without usable geometry is still reported, so a missing position can only
+  make the check stricter, never quieter.
 - Section 15 also reports content-bearing elements with no landmark ancestor
   (`outside_landmarks`): an element with its own text node, or replaced content.
   `region_findings()` turns that into one finding, so axe's `region` rule has a
@@ -363,26 +400,34 @@ page is checked against axe-core.
 - `scripts/axe_crosscheck.py --rules structure` runs axe's `target-size`,
   `landmark-one-main`, `landmark-no-duplicate-main` and `region` rules together
   with `_MEASURE_JS` in one page, then checks agreement: every element axe
-  flags as undersized must also fail our rule on the rectangle measured there,
-  both landmark rules must agree with our `main` count, and a page axe calls
-  region-free must also be clean for us. `--rules all` runs contrast and
-  structure; the default is still contrast alone.
+  flags as undersized must also be one of our findings (undersized and not
+  spacing-exempt) at the same centre, both landmark rules must agree with our
+  `main` count, and a page axe calls region-free must also be clean for us.
+  `--rules all` runs contrast and structure; the default is still contrast
+  alone.
 
 Verified on 2026-12-02 against axe-core 4.10.2 on
 `tests/fixtures/a11y_page.html` (a 16×16 button, a 44×44 button, an inline link
-in a sentence, and no `main`); the `region` row was measured on 2026-12-08:
+in a sentence, and no `main`); the `region` row was measured on 2026-12-08 and
+the spacing exception on 2026-12-09:
 
 | Check | axe | ui-auditer |
 |---|---|---|
-| `target-size` | 1 node (`.tiny`, 16×16) | 1 of 5 measured under 24px, 3 inline-exempt |
+| `target-size` | 1 node (`.tiny`, 16×16) | 1 of 5 measured under 24px, 3 inline-exempt, 0 spacing-exempt |
 | `landmark-one-main` | violated | violated (`main` count 0) |
 | `landmark-no-duplicate-main` | passed | passed |
 | `region` | 1 node | 4 content nodes outside a landmark (our content-node test is broader) |
 
 Both modes exit 0, and the contrast cross-check still agrees to 0.01
-(axe 2.84 vs ours 2.85). Two limits are recorded in the README: 2.5.8's
-spacing exemption is not modelled, and only `main`/`nav` are asserted while the
-other landmarks are counted and reported.
+(axe 2.84 vs ours 2.85). The spacing exception was checked both ways on the
+same axe version: `.tiny` is still flagged because its 24px circle reaches the
+44×44 button 3.86px away, while a lone 16×16 control on a blank page is clean
+for axe and spacing-exempt for us (now a tracked fixture,
+`tests/fixtures/spacing_page.html`, and a browser test). One limit is recorded
+in the README: the
+spacing test uses each target's bounding box rather than axe's per-line client
+rects. Only `main`/`nav` are asserted; the other landmarks are counted and
+reported.
 
 ### Backlog item 2 — weight calibration (tooling done, study pending)
 
@@ -483,8 +528,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **348 tests collected.**
-- Full suite: **348 passed**.
+- **357 tests collected.**
+- Full suite: **357 passed**.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
@@ -493,8 +538,9 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
   The 404 that made every run fail is gone, and the raw report is in
   `agent-eval-live.json`.
 - Wheel: `ui_auditer-0.1.0-py3-none-any.whl` rebuilt with `pip wheel .` on
-  2026-12-08, after the a11y, calibration and screenshot work landed. It
-  contains all fourteen modules plus `persona.json`. The earlier wheel from
+  2026-12-09, after the region, spacing, a11y, calibration and screenshot work
+  landed. It contains all fourteen modules plus `persona.json`, including
+  `is_spacing_exempt` and the `x`/`y` target geometry. The earlier wheel from
   2026-12-01 was a consistent but stale build: it predated `a11y.py` and
   `calibration.py`, so its reporter had no tap-target or landmark output.
 

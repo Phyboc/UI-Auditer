@@ -76,11 +76,15 @@ def _print_extraction_table(props: UIProperties) -> None:
 
     structure = a11y_summary(props.tap_targets, props.landmarks,
                              outside_landmarks=props.outside_landmarks)
+    exemptions = []
+    if structure["exempt_inline"]:
+        exemptions.append(f"{structure['exempt_inline']} inline-exempt")
+    if structure["spacing_exempt"]:
+        exemptions.append(f"{structure['spacing_exempt']} spacing-exempt")
     t.add_row(
         "Tap targets",
         f"{structure['targets']} measured, {structure['small_count']} under 24px"
-        + (f" ({structure['exempt_inline']} inline-exempt)"
-           if structure["exempt_inline"] else ""),
+        + (f" ({', '.join(exemptions)})" if exemptions else ""),
     )
     if structure["landmarks"]:
         t.add_row("Landmarks", ", ".join(

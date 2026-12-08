@@ -33,7 +33,8 @@ What this validates
 2. **The large-text exception.** axe applies the 3:1 large-text rule, so a
    heading our scorer accepts must not appear in axe's violations.
 3. **The target minimum.** Every element axe's ``target-size`` rule flags must
-   also be undersized by ``a11y.is_undersized``, measured from the same page.
+   also fail our rule on the same page: undersized, and without 2.5.8's
+   spacing exemption.
 4. **Landmark structure.** ``landmark-one-main`` and
    ``landmark-no-duplicate-main`` must agree with our own ``main`` count.
 
@@ -55,7 +56,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from ui_auditer._MEASURE_JS import _MEASURE_JS as measure_js  # noqa: E402
-from ui_auditer.a11y import is_undersized, summary as a11y_summary  # noqa: E402
+from ui_auditer.a11y import summary as a11y_summary  # noqa: E402
 from ui_auditer.contrast import contrast_ratio, parse_css_color  # noqa: E402
 from ui_auditer.extractor import extract  # noqa: E402
 from ui_auditer.scorer import _contrast_failures, required_contrast  # noqa: E402
@@ -83,12 +84,14 @@ AXE_RUN = """async (rules) => {
     for (const node of violation.nodes) {
       const data = (node.any && node.any[0] && node.any[0].data) || {};
       const selector = (node.target || [])[0] || null;
-      let width = null, height = null, inline = false;
+      let x = null, y = null, width = null, height = null, inline = false;
       if (selector) {
         try {
           const el = document.querySelector(selector);
           if (el) {
             const r = el.getBoundingClientRect();
+            x = Math.round(r.left * 100) / 100;
+            y = Math.round(r.top * 100) / 100;
             width = Math.round(r.width * 100) / 100;
             height = Math.round(r.height * 100) / 100;
             inline = el.tagName === 'A'
@@ -105,6 +108,8 @@ AXE_RUN = """async (rules) => {
         font_size_px: data.fontSize,
         font_weight: data.fontWeight,
         expected: data.expectedContrastRatio,
+        x: x,
+        y: y,
         width: width,
         height: height,
         inline: inline,
@@ -220,6 +225,24 @@ def check_contrast(url: str, data: dict, args) -> int:
     return failures
 
 
+def _reported_at(node: dict, reported: list[dict], tolerance: float = 2.0) -> bool:
+    """True when one of our findings is the element axe flagged (same centre)."""
+    try:
+        cx = float(node["x"]) + float(node["width"]) / 2.0
+        cy = float(node["y"]) + float(node["height"]) / 2.0
+    except (KeyError, TypeError, ValueError):
+        return False
+    for target in reported:
+        try:
+            tx = float(target["x"]) + float(target["width"]) / 2.0
+            ty = float(target["y"]) + float(target["height"]) / 2.0
+        except (KeyError, TypeError, ValueError):
+            continue
+        if abs(cx - tx) <= tolerance and abs(cy - ty) <= tolerance:
+            return True
+    return False
+
+
 def check_structure(data: dict) -> int:
     """Compare axe's target-size and landmark verdicts with our own."""
     failures = 0
@@ -239,15 +262,18 @@ def check_structure(data: dict) -> int:
         f"{len(by_rule)} rule(s): {', '.join(sorted(by_rule)) or 'none'}"
     )
 
-    # 3. The 24x24 minimum, per element axe flagged.
+    # 3. The 24x24 minimum plus 2.5.8's spacing exemption, per element axe
+    # flagged. The verdict is our rule's: the target must appear in
+    # ``small_targets`` at the same centre. Both rectangles come from the same
+    # page and viewport, so the tolerance only absorbs rounding.
     size_nodes = by_rule.get("target-size", [])
+    reported = structure["small_targets"]
     for node in size_nodes:
-        flagged = is_undersized(node)
-        if float(node["width"] or 0) <= 0 or node["width"] is None:
+        if not node.get("width") or not node.get("height"):
             marker = "  <-- MISMATCH (axe flagged a target we could not resolve)"
             failures += 1
-        elif not flagged:
-            marker = "  <-- MISMATCH (axe undersized, we passed it)"
+        elif not _reported_at(node, reported):
+            marker = "  <-- MISMATCH (axe flagged it, our rule passed it)"
             failures += 1
         else:
             marker = ""
@@ -259,7 +285,8 @@ def check_structure(data: dict) -> int:
         f"  coverage: axe flagged {len(size_nodes)} target(s); "
         f"ui-auditer flagged {structure['small_count']} of "
         f"{structure['targets']} measured "
-        f"({structure['exempt_inline']} inline-exempt)"
+        f"({structure['exempt_inline']} inline-exempt, "
+        f"{structure['spacing_exempt']} spacing-exempt)"
     )
 
     # 4. Landmark structure, on the two rules this tool asserts.

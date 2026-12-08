@@ -17,6 +17,7 @@ import pytest
 
 pytest.importorskip("playwright", reason="Playwright is not installed")
 
+from ui_auditer.a11y import summary as a11y_summary  # noqa: E402
 from ui_auditer.extractor import extract  # noqa: E402
 from ui_auditer.scorer import (  # noqa: E402
     _check_dealbreakers,
@@ -27,6 +28,7 @@ from ui_auditer.scorer import (  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures" / "audit_page.html"
 A11Y_FIXTURE = Path(__file__).parent / "fixtures" / "a11y_page.html"
+SPACING_FIXTURE = Path(__file__).parent / "fixtures" / "spacing_page.html"
 
 
 @pytest.fixture(scope="module")
@@ -113,6 +115,21 @@ def test_region_rule_reports_content_outside_landmarks():
     assert page.outside_landmarks, "paragraph and buttons sit outside the nav"
     tags = {node["tag"] for node in page.outside_landmarks}
     assert {"p", "button"} <= tags
+
+
+def test_a_well_spaced_small_target_is_not_a_finding():
+    """2.5.8's spacing exception, measured in a real browser: a lone 16x16
+    control has a clear 24px circle, so nothing is reported."""
+    try:
+        page = extract(SPACING_FIXTURE.as_uri(), timeout=20000)
+    except RuntimeError as exc:
+        if "Chromium is not installed" in str(exc):
+            pytest.skip("Chromium is not installed")
+        raise
+    structure = a11y_summary(page.tap_targets, page.landmarks)
+    assert structure["targets"] == 1
+    assert structure["spacing_exempt"] == 1
+    assert structure["small_count"] == 0
 
 
 class TestFixtureScoring:

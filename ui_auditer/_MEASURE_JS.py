@@ -313,6 +313,8 @@ def _MEASURE_JS():
                     width: Math.round(r.width * 100) / 100,
                     height: Math.round(r.height * 100) / 100,
                     inline: inline,
+                    x: Math.round(r.left * 100) / 100,
+                    y: Math.round(r.top * 100) / 100,
                 });
             });
 
