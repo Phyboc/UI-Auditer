@@ -26,6 +26,7 @@ from ui_auditer.scorer import (  # noqa: E402
 )
 
 FIXTURE = Path(__file__).parent / "fixtures" / "audit_page.html"
+A11Y_FIXTURE = Path(__file__).parent / "fixtures" / "a11y_page.html"
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +97,22 @@ class TestFixtureExtraction:
         # 16px paragraph must be gone.
         assert min(s["ratio"] for s in fixed.contrast_samples) >= 3.0
         assert not [s for s in fixed.contrast_samples if s["ratio"] < 3.0]
+
+
+def test_region_rule_reports_content_outside_landmarks():
+    """The a11y fixture has a nav but no main, so its text and controls are
+    outside every landmark and axe's region rule must agree it is a finding."""
+    try:
+        page = extract(A11Y_FIXTURE.as_uri(), timeout=20000)
+    except RuntimeError as exc:
+        if "Chromium is not installed" in str(exc):
+            pytest.skip("Chromium is not installed")
+        raise
+    assert page.landmarks["nav"] == 1
+    assert page.landmarks["main"] == 0
+    assert page.outside_landmarks, "paragraph and buttons sit outside the nav"
+    tags = {node["tag"] for node in page.outside_landmarks}
+    assert {"p", "button"} <= tags
 
 
 class TestFixtureScoring:

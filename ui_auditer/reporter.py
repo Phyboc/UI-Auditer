@@ -74,7 +74,8 @@ def _print_extraction_table(props: UIProperties) -> None:
     t.add_row("Inputs",       str(props.inputs_count))
     t.add_row("Text density", f"{props.text_density:.1%}")
 
-    structure = a11y_summary(props.tap_targets, props.landmarks)
+    structure = a11y_summary(props.tap_targets, props.landmarks,
+                             outside_landmarks=props.outside_landmarks)
     t.add_row(
         "Tap targets",
         f"{structure['targets']} measured, {structure['small_count']} under 24px"
@@ -85,6 +86,11 @@ def _print_extraction_table(props: UIProperties) -> None:
         t.add_row("Landmarks", ", ".join(
             f"{key} {count}" for key, count in structure["landmarks"].items()
         ))
+    t.add_row(
+        "Outside landmarks",
+        f"{structure['outside_landmarks']} content node(s)"
+        if structure["outside_landmarks"] else "none",
+    )
 
     samples = [s for s in props.contrast_samples if isinstance(s, dict) and "ratio" in s]
     if samples:

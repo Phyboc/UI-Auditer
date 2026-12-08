@@ -1,4 +1,4 @@
-"""Accessibility structure checks: minimum tap-target size and landmarks.
+"""Accessibility structure checks: tap targets, landmarks and region coverage.
 
 WCAG 2.2 SC 2.5.8 asks for a 24x24 CSS-pixel target, with an exception for a
 link that sits inside a sentence. The browser side (``_MEASURE_JS``) reports
@@ -73,15 +73,40 @@ def landmark_findings(landmarks: dict | None) -> list[str]:
     return findings
 
 
+def region_findings(outside: list[dict] | None) -> list[str]:
+    """Content that sits outside every landmark — axe's ``region`` rule.
+
+    A page should be navigable by landmark, not only by reading top to bottom.
+    The count is of content-bearing elements (own text, or replaced content),
+    with a few tags as a sample; which node is "content" is a judgement the
+    browser-side measurement already made, so this only reports it.
+    """
+    nodes = [node for node in (outside or []) if isinstance(node, dict)]
+    if not nodes:
+        return []
+    tags: list[str] = []
+    for node in nodes:
+        tag = str(node.get("tag") or "").strip()
+        if tag and tag not in tags:
+            tags.append(tag)
+    sample = ", ".join(f"<{tag}>" for tag in tags[:3])
+    suffix = f" (for example {sample})" if sample else ""
+    return [
+        f"{len(nodes)} content node(s) sit outside any landmark{suffix}."
+    ]
+
+
 def summary(
     targets: list[dict] | None,
     landmarks: dict | None,
     minimum: float = MIN_TARGET_PX,
+    outside_landmarks: list[dict] | None = None,
 ) -> dict:
     """One record for the reporter and the axe cross-check script."""
     measured = targets or []
     small = small_targets(measured, minimum)
     exempt = [t for t in measured if isinstance(t, dict) and t.get("inline")]
+    outside = [n for n in (outside_landmarks or []) if isinstance(n, dict)]
     return {
         "targets": len(measured),
         "small_targets": small,
@@ -89,4 +114,6 @@ def summary(
         "exempt_inline": len(exempt),
         "landmarks": dict(landmarks or {}),
         "landmark_findings": landmark_findings(landmarks),
+        "outside_landmarks": len(outside),
+        "region_findings": region_findings(outside),
     }

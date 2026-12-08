@@ -48,7 +48,7 @@ rate-limits the suite.
   fixed (`7bbddc4`).
 - **Live-path robustness.** A silent model gets one corrective turn, and a
   malformed ref is answered with the form to copy (`03db765`).
-- **Current verification.** 342 tests pass; the scripted suite is 11/11 with
+- **Current verification.** 348 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
   A live run of the two policy tasks on 2026-12-03 measured 1/2: the submit
   refusal held, the free model never attempted the denied path.
@@ -349,28 +349,35 @@ page is checked against axe-core.
 - `ui_auditer/a11y.py` holds the verdicts, so they are testable without a
   browser: `MIN_TARGET_PX = 24`, `is_undersized()` (either dimension, links
   laid out inline exempt), `small_targets()` (smallest area first),
-  `landmark_findings()` (exactly one `main`, at least one `nav`), and the
+  `landmark_findings()` (exactly one `main`, at least one `nav`),
+  `region_findings()` (content with no landmark ancestor), and the
   `summary()` record the reporter and the script both read.
-- The extraction table reports `Tap targets  N measured, M under 24px` and the
-  landmark counts. Nothing is scored, so persona scores and everything derived
-  from them are unchanged.
+- Section 15 also reports content-bearing elements with no landmark ancestor
+  (`outside_landmarks`): an element with its own text node, or replaced content.
+  `region_findings()` turns that into one finding, so axe's `region` rule has a
+  counterpart rather than a coverage note.
+- The extraction table reports `Tap targets  N measured, M under 24px`, the
+  landmark counts, and how many content nodes sit outside every landmark.
+  Nothing is scored, so persona scores and everything derived from them are
+  unchanged.
 - `scripts/axe_crosscheck.py --rules structure` runs axe's `target-size`,
   `landmark-one-main`, `landmark-no-duplicate-main` and `region` rules together
   with `_MEASURE_JS` in one page, then checks agreement: every element axe
   flags as undersized must also fail our rule on the rectangle measured there,
-  and both landmark rules must agree with our `main` count. `--rules all` runs
-  contrast and structure; the default is still contrast alone.
+  both landmark rules must agree with our `main` count, and a page axe calls
+  region-free must also be clean for us. `--rules all` runs contrast and
+  structure; the default is still contrast alone.
 
 Verified on 2026-12-02 against axe-core 4.10.2 on
 `tests/fixtures/a11y_page.html` (a 16×16 button, a 44×44 button, an inline link
-in a sentence, and no `main`):
+in a sentence, and no `main`); the `region` row was measured on 2026-12-08:
 
 | Check | axe | ui-auditer |
 |---|---|---|
 | `target-size` | 1 node (`.tiny`, 16×16) | 1 of 5 measured under 24px, 3 inline-exempt |
 | `landmark-one-main` | violated | violated (`main` count 0) |
 | `landmark-no-duplicate-main` | passed | passed |
-| `region` | 1 node | not implemented, printed as coverage |
+| `region` | 1 node | 4 content nodes outside a landmark (our content-node test is broader) |
 
 Both modes exit 0, and the contrast cross-check still agrees to 0.01
 (axe 2.84 vs ours 2.85). Two limits are recorded in the README: 2.5.8's
@@ -476,8 +483,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **342 tests collected.**
-- Full suite: **342 passed**.
+- **348 tests collected.**
+- Full suite: **348 passed**.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`

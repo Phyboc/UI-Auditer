@@ -225,7 +225,8 @@ def check_structure(data: dict) -> int:
     failures = 0
     measured = data.get("measured") or {}
     structure = a11y_summary(
-        measured.get("tap_targets"), measured.get("landmarks")
+        measured.get("tap_targets"), measured.get("landmarks"),
+        outside_landmarks=measured.get("outside_landmarks"),
     )
     landmarks = structure["landmarks"]
 
@@ -281,11 +282,20 @@ def check_structure(data: dict) -> int:
             f"(main count {main}){marker}"
         )
 
-    if "region" in by_rule:
-        print(
-            f"  region: axe flagged {len(by_rule['region'])} node(s) outside a "
-            "landmark (not implemented here, reported for coverage)"
-        )
+    # 5. Region coverage: content should sit inside a landmark.
+    # Our scan is deliberately broader than axe's content-node test, so only
+    # axe flagging a page we called clean is a mismatch.
+    region_nodes = by_rule.get("region", [])
+    axe_region = bool(region_nodes)
+    ours_region = bool(structure["region_findings"])
+    marker = ""
+    if axe_region and not ours_region:
+        marker = "  <-- MISMATCH (axe flagged content we called clean)"
+        failures += 1
+    print(
+        f"  region: axe flagged {len(region_nodes)} node(s), ours flagged "
+        f"{structure['outside_landmarks']} content node(s){marker}"
+    )
 
     print(
         "  our landmarks: "

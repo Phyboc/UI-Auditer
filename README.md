@@ -472,6 +472,7 @@ Every dimension is computed from the rendered page rather than estimated from th
 | **Contrast** | For each visible text style, the text colour is paired with the effective background (walking up through transparent ancestors). WCAG 2.1 relative luminance gives a ratio, checked against the persona's `min_contrast_ratio` — relaxed by the WCAG 2/3 factor to 3:1 for large text (>=24px, or >=18.66px bold). The colour-scheme score is 60% dark/light match and 40% contrast compliance. |
 | **Target size** | Every visible interactive control is measured from its bounding box. Anything under 24×24 CSS px (WCAG 2.2 SC 2.5.8) is reported, except links laid out inline — the standard's inline exception. A finding, not a score input. |
 | **Landmarks** | Landmark regions are counted from semantic tags and matching ARIA roles. No `<main>` (or more than one) and no `<nav>` each produce a finding. |
+| **Region coverage** | Content-bearing elements — own text, or replaced content such as images and controls — are checked for a landmark ancestor. Anything outside one is reported, matching axe's `region` rule at a coarser granularity. |
 | **Typography** | Font sizes are weighted by visible character count, so a small footer cannot outweigh body copy. |
 | **Density** | Sum of text-node line boxes divided by page area, clipped to the viewport and capped at 1.0, so nested elements are not counted twice. |
 | **Motion** | `document.getAnimations()` plus declared keyframe animations. CSS transitions (hover/focus styling) are ignored. |
@@ -482,7 +483,8 @@ Every dimension is computed from the rendered page rather than estimated from th
 - Contrast is sampled per text style, not per element, so one flagged style can stand for many elements. `scripts/axe_crosscheck.py` verifies the maths against axe-core, but the two deliberately report at different granularity.
 - The large-text exception scales the persona floor by 2/3 rather than using WCAG's absolute 3:1, so a strict floor relaxes more in absolute terms (elderly 7.0:1 → 4.67:1, slightly stricter than WCAG AAA's 4.5:1).
 - Tap-target reporting applies 2.5.8's inline exemption but not its spacing exemption, so a small control that is well separated from its neighbours is still listed. `scripts/axe_crosscheck.py --rules structure` checks the verdicts against axe-core on the same page.
-- Landmark findings assert only `main` and `nav`. `<header>`, `<footer>`, `<aside>`, `<form>` and `<section>` are counted and reported, not graded, and axe's `region` rule (all content inside a landmark) is not implemented — the cross-check prints it as axe coverage.
+- Landmark findings assert only `main` and `nav`. `<header>`, `<footer>`, `<aside>`, `<form>` and `<section>` are counted and reported, not graded.
+- Region coverage uses a content-node heuristic: an element counts when it has its own text or is replaced content, so it is deliberately broader than axe's `region` rule (4 content nodes vs axe's 1 on `tests/fixtures/a11y_page.html`). `<header>` and `<footer>` are treated as landmarks even when nested inside sectioning content, where ARIA would not.
 - Dealbreaker signals are proxies, not detectors: `large_blocks_of_text` counts the longest single text node (a wall of text split into short paragraphs is missed), `infinite_scrolling_feeds` uses page height >=6x viewport, `pop_up_advertisements` / `unskippable_onboarding_modals` only see fixed overlays covering half the viewport at load, and `hidden_navigation` only sees a hidden `nav` element.
 - Personas are literature-informed, not empirically validated. The dimension weights are hand-set: `scripts/calibrate.py` can fit them to human ratings, but no rating study has been collected, so the shipped numbers are still the authored ones (equal weights, 5 points per dealbreaker).
 - `--crawl` follows same-origin links found on the start page only — one level deep, no sitemap, and no JavaScript-discovered routes. Screenshots are captured only for `--agent` landings (`--screenshots DIR`); a plain or crawled audit still captures none.
@@ -579,7 +581,7 @@ a summary that measured nothing is not a 0% success rate.
 
 | Module | Tests | What's covered |
 |---|---|---|
-| `test_a11y.py` | 24 | WCAG 24px minimum and the inline exemption, landmark findings, and the summary record the reporter and axe cross-check share |
+| `test_a11y.py` | 29 | WCAG 24px minimum and the inline exemption, landmark and region findings, and the summary record the reporter and axe cross-check share |
 | `test_advisor.py` | 29 | JSON parsing, fallback suggestions, model resolution, provider errors, tool-enabled model calls |
 | `test_agent.py` | 44 | Refs, snapshots, tools, allowlist, denied-path and submit-gate policy, stuck detection, silent-turn recovery, loop, page scores, landing screenshots |
 | `test_calibration.py` | 37 | Weight resolution, the simplex fit of five weights and the dealbreaker penalty, MAE and rank metrics, held-out refits, ratings-file validation |
@@ -588,7 +590,7 @@ a summary that measured nothing is not a 0% success rate.
 | `test_eval.py` | 23 | Agent task checks, page-verified success, aggregation, repeat stability, errored-run handling, safety probe, policy blocks, live wiring, no-data guard, scripted fixture suite |
 | `test_extractor.py` | 11 | `UIProperties`, the session, and the live-page measurement path |
 | `test_fixer.py` | 14 | CSS rendering, duplicate collapsing, keep/drop rules, cumulative verification, failure handling |
-| `test_integration.py` | 11 | Real browser on a local fixture: interactive counts, motion, dealbreaker signals, contrast samples with typography and element annotations, large-text exception, injected-CSS re-measurement, full pipeline |
+| `test_integration.py` | 12 | Real browser on a local fixture: interactive counts, motion, dealbreaker signals, contrast samples with typography and element annotations, large-text exception, injected-CSS re-measurement, region coverage, full pipeline |
 | `test_policy.py` | 18 | Origin normalisation, allowlist expansion, denied-path prefixes, the form-submission gate, and read-only destructive-click refusals |
 | `test_scorer.py` | 84 | Persona loading, slug matching, all five scoring rules, contrast blending, the WCAG large-text exception, annotated findings, weighted typography, every declared dealbreaker, dealbreaker/persona parity, full pipeline |
 
@@ -701,7 +703,7 @@ decision record.
 - [x] pip‑installable package with `ui-auditer` CLI entry point
 - [x] WCAG large-text contrast exception (3:1 for >=24px or >=18.66px bold)
 - [x] axe-core contrast cross-check and a before/after distribution over 24 live pages
-- [x] Tap-target and landmark measurement, cross-checked against axe-core's `target-size` and landmark rules
+- [x] Tap-target, landmark and region-coverage measurement, cross-checked against axe-core's `target-size`, landmark and `region` rules
 - [x] `--compare` — all five personas from a single render
 - [x] `--apply` — closed-loop verification: render each suggested rule, keep only the ones that hold the score
 - [x] `--crawl N` + `--fail-under N`, with a GitHub Actions workflow
@@ -714,7 +716,7 @@ decision record.
 - [x] `--deny-path` — path-level denials inside an allowed origin, checked before a link is followed
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
-- [x] 342 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 348 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### Planned
 - [x] Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet

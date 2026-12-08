@@ -55,6 +55,9 @@ class UIProperties:
     # into findings; nothing here decides pass or fail.
     tap_targets: list[dict] = field(default_factory=list)
     landmarks: dict[str, int] = field(default_factory=dict)
+    # Visible content-bearing elements with no landmark ancestor, for axe's
+    # ``region`` rule. Reported, never scored.
+    outside_landmarks: list[dict] = field(default_factory=list)
 
 def _properties_from(features: dict, url: str, title: str) -> UIProperties:
     """Turn a raw ``_MEASURE_JS`` payload into ``UIProperties``.

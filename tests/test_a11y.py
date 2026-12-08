@@ -1,4 +1,4 @@
-"""Tests for ui_auditer.a11y — tap-target size and landmark structure.
+"""Tests for ui_auditer.a11y — tap targets, landmarks and region coverage.
 
 Pure functions only: the browser reports rectangles and counts, so these
 verdicts are testable without Playwright.
@@ -10,6 +10,7 @@ from ui_auditer.a11y import (
     MIN_TARGET_PX,
     is_undersized,
     landmark_findings,
+    region_findings,
     small_targets,
     summary,
 )
@@ -107,6 +108,26 @@ class TestLandmarkFindings:
         assert landmark_findings({"main": "many"}) == []
 
 
+class TestRegionFindings:
+    def test_no_outside_content_is_clean(self):
+        assert region_findings([]) == []
+        assert region_findings(None) == []
+
+    def test_one_finding_names_the_count_and_a_sample(self):
+        nodes = [{"tag": "p"}, {"tag": "p"}, {"tag": "button"}]
+        findings = region_findings(nodes)
+        assert len(findings) == 1
+        assert findings[0].startswith("3 content node(s)")
+        assert "<p>" in findings[0]
+        assert "<button>" in findings[0]
+
+    def test_nodes_without_a_tag_still_count(self):
+        assert region_findings([{}])[0].startswith("1 content node(s)")
+
+    def test_non_dict_entries_are_ignored(self):
+        assert region_findings([None, "p"]) == []  # type: ignore[list-item]
+
+
 class TestSummary:
     def test_shape_matches_what_the_reporter_and_script_read(self):
         result = summary(
@@ -119,6 +140,15 @@ class TestSummary:
         assert result["landmarks"] == {"main": 0, "nav": 1}
         assert len(result["landmark_findings"]) == 1
         assert result["small_targets"][0]["width"] == 16
+        assert result["outside_landmarks"] == 0
+        assert result["region_findings"] == []
+
+    def test_outside_content_is_forwarded(self):
+        result = summary(
+            [], {"main": 1, "nav": 1}, outside_landmarks=[{"tag": "p"}]
+        )
+        assert result["outside_landmarks"] == 1
+        assert result["region_findings"][0].startswith("1 content node(s)")
 
     def test_empty_inputs(self):
         result = summary([], {})

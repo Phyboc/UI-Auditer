@@ -338,6 +338,46 @@ def _MEASURE_JS():
                     .forEach(el => found.add(el));
                 landmarks[key] = found.size;
             });
+
+            // Content outside a landmark: axe's `region` rule. Landmarks are
+            // matched the way ARIA defines them, so an unlabelled <section> or
+            // <form> is not a landmark. Only content-bearing elements count —
+            // an element with its own text, or replaced content — and the
+            // verdict is left to a11y.py.
+            const LANDMARK_SELECTOR = [
+                'main', 'nav', 'aside', 'header', 'footer', 'search',
+                '[role="main"]', '[role="navigation"]', '[role="banner"]',
+                '[role="contentinfo"]', '[role="complementary"]',
+                '[role="search"]',
+                'section[aria-label]', 'section[aria-labelledby]',
+                'form[aria-label]', 'form[aria-labelledby]',
+                '[role="region"][aria-label]', '[role="region"][aria-labelledby]',
+                '[role="form"][aria-label]', '[role="form"][aria-labelledby]',
+            ].join(',');
+            const CONTENT_TAGS = new Set([
+                'IMG', 'SVG', 'VIDEO', 'AUDIO', 'CANVAS', 'IFRAME', 'PICTURE',
+                'OBJECT', 'EMBED', 'INPUT', 'SELECT', 'TEXTAREA', 'BUTTON',
+            ]);
+            const outsideLandmarks = [];
+            document.body.querySelectorAll('*').forEach(el => {
+                // closest() also matches the element itself, so a landmark is
+                // never reported as being outside itself.
+                if (el.closest(LANDMARK_SELECTOR)) return;
+                const s = getComputedStyle(el);
+                if (s.display === 'none' || s.visibility === 'hidden'
+                    || parseFloat(s.opacity) === 0) return;
+                const r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return;
+                const hasText = Array.from(el.childNodes).some(
+                    n => n.nodeType === 3 && n.textContent.trim()
+                );
+                if (!hasText && !CONTENT_TAGS.has(el.tagName)) return;
+                outsideLandmarks.push({
+                    selector: cssPath(el),
+                    tag: el.tagName.toLowerCase(),
+                    text: hasText ? el.textContent.trim().slice(0, 80) : '',
+                });
+            });
             return {
                 colors:         [...colors],
                 contrast_pairs: contrastPairs,
@@ -362,5 +402,6 @@ def _MEASURE_JS():
                 same_origin_links: [...seenLinks].slice(0, 100),
                 tap_targets:   tapTargets.slice(0, 200),
                 landmarks:     landmarks,
+                outside_landmarks: outsideLandmarks.slice(0, 50),
             };
         }"""
