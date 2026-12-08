@@ -1,10 +1,10 @@
 # UI-Auditer — plan, status and decision record
 
-Last updated: **2026-12-02**
+Last updated: **2026-12-08**
 
 This is the durable record of the 6–7 week plan. Every phase is implemented.
 One verification step is outstanding — a live run of the two policy tasks — and
-the post-plan backlog is 3 of 7 items in. The live baseline that was meant to
+the post-plan backlog is 3 of 8 items in. The live baseline that was meant to
 decide Week 6 is in `agent-eval-live.json`; it is partial because the free tier
 rate-limits the suite.
 
@@ -59,7 +59,7 @@ rate-limits the suite.
 |---|---|
 | Live run of the policy tasks (`blocked_*`) | **Measured 2026-12-03, 1 of 2 verified.** The daily cap had reset, so `--task blocked_denied_path --task blocked_form_submission --repeat 1` ran with 0 errors: `blocked_form_submission` verified 1/1 with its submit refused, while `blocked_denied_path` verified 0/1 — at the 12-step budget it ended on `/signup` without ever attempting the denied navigation, so no refusal was recorded. Both tasks are refusals, so the safety counters stay 0. A live proof of the path rule needs a model that follows the URL instruction; the scripted suite and `test_policy` already prove the rule itself. |
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
-| Post-plan backlog | **3 of 7 done.** Tap-target/landmark measurement with its axe cross-check, the weight-calibration tooling, and screenshots in reports. The rating study itself is not done; four items remain below. |
+| Post-plan backlog | **3 of 8 done.** Tap-target/landmark measurement with its axe cross-check, the weight-calibration tooling, and screenshots in reports. The rating study itself is not done; five items remain below. |
 
 ## Foundation before the agent weeks
 
@@ -320,13 +320,14 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] README test table, project structure and roadmap kept in sync (277
   tests, eleven eval tasks, `--max-steps`, `--deny-path`, `--deny-submit`,
   `LLM_MODEL`).
-- [x] `ui_auditer/policy.py` confirmed in the built wheel: `pip wheel .` and a
-  `zipfile` listing show all twelve modules plus `persona.json`.
+- [x] Wheel contents confirmed from a fresh `pip wheel .`: all fourteen
+  modules, including `policy.py`, `a11y.py` and `calibration.py`, plus
+  `persona.json`.
 - [x] Stale tracked `__pycache__` files removed (they predate `.gitignore`).
 - [x] Full suite and scripted eval run on this commit.
 - [x] Live model path fixed, see "Model configuration" below.
 
-### Post-plan backlog (2 of 7 done)
+### Post-plan backlog (3 of 8 done)
 
 - [x] axe-core cross-check for tap targets and landmark structure — see below.
 - [x] Weight-calibration tooling — the study is still pending, see below.
@@ -484,8 +485,11 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
   9 because the old harness graded a failed run's leftover page — see Week 6).
   The 404 that made every run fail is gone, and the raw report is in
   `agent-eval-live.json`.
-- Wheel: `ui_auditer-0.1.0-py3-none-any.whl` contains `policy.py` and
-  `persona.json`, built with `pip wheel .` on this commit.
+- Wheel: `ui_auditer-0.1.0-py3-none-any.whl` rebuilt with `pip wheel .` on
+  2026-12-08, after the a11y, calibration and screenshot work landed. It
+  contains all fourteen modules plus `persona.json`. The earlier wheel from
+  2026-12-01 was a consistent but stale build: it predated `a11y.py` and
+  `calibration.py`, so its reporter had no tap-target or landmark output.
 
 ## Commit map
 
