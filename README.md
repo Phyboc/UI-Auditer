@@ -716,7 +716,7 @@ decision record.
 - [x] `--deny-path` — path-level denials inside an allowed origin, checked before a link is followed
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
-- [x] 357 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 363 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### Planned
 - [x] Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet
