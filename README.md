@@ -34,6 +34,7 @@
   - [Basic Audit](#basic-audit)
   - [Agent-Driven Audit](#agent-driven-audit)
   - [Personas](#personas)
+  - [Interactive persona switching](#interactive-persona-switching)
   - [AI‑Powered Fix Suggestions](#ai-powered-fix-suggestions)
   - [Custom Output Path](#custom-output-path)
   - [JSON Output](#json-output)
@@ -327,6 +328,27 @@ ui-auditer https://example.com --agent "Sign up and reach pricing" --screenshots
 Each persona includes **dealbreakers** — patterns that tank the score (e.g., auto‑playing videos for neurodivergent users, excessive whitespace for corporate).
 
 ![Five-persona comparison](docs/screenshots/compare.png)
+
+### Interactive persona switching
+
+Render the page once and re-score it as you switch audiences — no second
+navigation, no second browser context:
+
+```bash
+ui-auditer http://127.0.0.1:8765 --interactive
+```
+
+```
+Scored for gen_z. Type a persona to re-score: gen_z, elderly, corporate, …
+persona> elderly
+…
+persona> q
+```
+
+Each switch is a re-score of the one measurement, so the loop costs a report
+and nothing else. `q`, `quit`, `exit` or EOF end it. `--interactive` is
+exclusive with `--agent`, `--crawl`, `--compare`, `--fix`, `--apply`, `--json`
+and `--fail-under`.
 
 ### AI‑Powered Fix Suggestions
 
@@ -716,13 +738,13 @@ decision record.
 - [x] `--deny-path` — path-level denials inside an allowed origin, checked before a link is followed
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
-- [x] 363 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] `--interactive` — render once, then re-score the same page as you switch personas
+- [x] 370 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### Planned
 - [x] Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet
 - [ ] Collect a blind human rating study and adopt the fitted weights
 - [x] Screenshot capture for visual documentation in reports — one full-page PNG per agent landing, via `--screenshots DIR`
-- [ ] Interactive mode — real‑time persona switching
 - [ ] ML model integration (replace rule functions with a trained classifier)
 - [ ] Web UI wrapper (Flask/FastAPI)
 - [ ] Publish to PyPI (`pip install ui-auditer`)

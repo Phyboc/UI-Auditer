@@ -5,7 +5,7 @@ Last updated: **2026-12-09**
 This is the durable record of the 6–7 week plan. Every phase is implemented and
 the last verification step is closed — a live run of the two policy tasks
 verified **2/2 on 2026-12-10** (`agent-policy-live.json`). The post-plan backlog
-is 3 of 8 items in. The live baseline that was meant to decide Week 6 is in
+is 4 of 8 items in. The live baseline that was meant to decide Week 6 is in
 `agent-eval-live.json`; it is partial because the free tier rate-limits the
 suite.
 
@@ -53,7 +53,7 @@ suite.
   is measured and compared with axe's `region` rule, and tap-target reporting
   applies 2.5.8's spacing exemption as well as its inline one. The audit still
   scores nothing from either; they are findings only.
-- **Current verification.** 363 tests pass; the scripted suite is 11/11 with
+- **Current verification.** 370 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
   A live run of the two policy tasks verified **2/2 on 2026-12-10**: the denied
   navigation was refused at step 1 and the form submit was refused twice with
@@ -64,7 +64,7 @@ suite.
 | Item | Status and why |
 |---|---|
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
-| Post-plan backlog | **3 of 8 done.** Tap-target/landmark measurement with its axe cross-check, the weight-calibration tooling, and screenshots in reports. The rating study itself is not done; five items remain below. |
+| Post-plan backlog | **4 of 8 done.** Tap-target/landmark measurement with its axe cross-check, the weight-calibration tooling, screenshots in reports, and interactive persona switching. The rating study itself is not done; four items remain below. |
 
 ## Foundation before the agent weeks
 
@@ -387,13 +387,13 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Full suite and scripted eval run on this commit.
 - [x] Live model path fixed, see "Model configuration" below.
 
-### Post-plan backlog (3 of 8 done)
+### Post-plan backlog (4 of 8 done)
 
 - [x] axe-core cross-check for tap targets, landmark structure and region coverage — see below.
 - [x] Weight-calibration tooling — the study is still pending, see below.
 - [ ] Collect the human rating study and adopt the fitted weights (the tooling exists, see below).
 - [x] Screenshot capture for visual documentation in reports — see below.
-- [ ] Interactive mode with real-time persona switching.
+- [x] Interactive mode with real-time persona switching — see below.
 - [ ] ML model in place of the rule-based scoring functions.
 - [ ] Web UI wrapper (Flask/FastAPI).
 - [ ] Publish to PyPI.
@@ -406,9 +406,6 @@ What is left, in the order it is worth doing:
   persona, 100+ rows, rated blind to the tool's output; then
   `scripts/calibrate.py` and adopt only a fit that wins on the held-out column.
   The ML model below needs the same labels, so this comes first.
-- **Interactive mode.** A terminal loop that re-scores the rendered page when
-  the persona changes, reusing `Session.measure_current_page()` so no re-render
-  is paid for. No new dependency.
 - **ML model.** Replace the five rule thresholds with a classifier trained on
   the rating study's labels, keeping the rule scorer as the fallback and as
   the evaluation baseline.
@@ -544,6 +541,30 @@ landings wrote `step-00.png` and `step-01.png`, and a forced screenshot failure
 kept the run alive with `screenshot_error` on the landing (2 new tests in
 `test_agent.py`, 2 flag tests in `test_cli.py`).
 
+### Backlog item 4 — interactive mode (done)
+
+A plain audit answered one persona per render, and `--compare` answered five in
+bulk; neither let you look at a page *as* one audience and then switch without
+paying for the page again.
+
+- `--interactive` renders once, then reads persona slugs from stdin and
+  re-scores the same measured `UIProperties` for each one. A switch costs a
+  report: no navigation, no new context and no re-measure.
+- An unknown slug prints `find_persona`'s own error, which already lists the
+  available slugs, and the loop keeps going; `q`, `quit`, `exit` or EOF end it,
+  so a piped stdin cannot hang the command.
+- It is refused with `--agent`, `--crawl`, `--compare`, `--fix`, `--apply`,
+  `--json` and `--fail-under`, each of which means another pass over the site
+  or one machine-readable verdict that a loop cannot honour. The refusal runs
+  before the render, so a bad combination costs no browser work.
+- Nothing below the CLI changed: the loop reuses `score(props, persona)`, which
+  already took the persona at call time for `--compare`.
+
+Verified on 2026-12-10 against the fixture site: `--interactive` with `elderly`
+piped in rendered once, printed the Gen-Z report, then the elderly one, then
+exited 0 on `q`. Seven CLI tests pin it, including the single-render assertion,
+the unknown-slug path and both flag refusals.
+
 ## Model configuration (fixed 2026-12-01)
 
 The first live evaluation recorded `HTTPError: 404` on all 24 runs. OpenRouter's
@@ -580,8 +601,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **363 tests collected.**
-- Full suite: **363 passed**.
+- **370 tests collected.**
+- Full suite: **370 passed**.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`

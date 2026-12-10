@@ -86,8 +86,8 @@ def extracted(monkeypatch):
     return calls
 
 
-def _run(*args):
-    return CliRunner().invoke(cli_module.main, list(args))
+def _run(*args, input=None):
+    return CliRunner().invoke(cli_module.main, list(args), input=input)
 
 
 def _payload(output: str) -> dict:
@@ -119,6 +119,47 @@ class TestCompare:
         payload = _payload(_run("example.com", "--json", "--compare").output)
         scores = [r["overall_score"] for r in payload["comparison"]]
         assert scores == sorted(scores, reverse=True)
+
+
+class TestInteractive:
+    def test_one_render_serves_every_persona(self, extracted):
+        result = _run("example.com", "--interactive", input="elderly\nq\n")
+        assert result.exit_code == 0
+        assert len(extracted) == 1  # rendered once, then re-scored
+        assert "Gen-Z Tech Early Adopter" in result.output
+        assert "Elderly Digital Novice" in result.output
+
+    def test_switching_personas_never_re_measures(self, extracted):
+        _run("example.com", "--interactive", input="elderly\nminimalist\ncorporate\n")
+        assert len(extracted) == 1
+
+    def test_eof_ends_the_session(self, extracted):
+        result = _run("example.com", "--interactive")
+        assert result.exit_code == 0
+        assert len(extracted) == 1
+
+    def test_an_unknown_persona_is_explained_and_the_loop_continues(self, extracted):
+        result = _run("example.com", "--interactive", input="nope\nelderly\n")
+        assert result.exit_code == 0
+        assert "No persona matching 'nope'" in result.output
+        assert "Elderly Digital Novice" in result.output
+
+    def test_the_initial_persona_can_be_chosen(self, extracted):
+        result = _run("example.com", "--interactive", "--persona", "elderly")
+        assert result.exit_code == 0
+        assert "Elderly Digital Novice" in result.output
+        assert "Gen-Z Tech Early Adopter" not in result.output
+
+    def test_interactive_is_exclusive_with_one_shot_modes(self, extracted):
+        result = _run("example.com", "--interactive", "--crawl", "1")
+        assert result.exit_code == 1
+        assert "--interactive scores one rendered page" in result.output
+        assert extracted == []  # refused before spending a render
+
+    def test_interactive_does_not_silently_ignore_fail_under(self, extracted):
+        result = _run("example.com", "--interactive", "--fail-under", "90")
+        assert result.exit_code == 1
+        assert "--fail-under" in result.output
 
 
 class TestApply:

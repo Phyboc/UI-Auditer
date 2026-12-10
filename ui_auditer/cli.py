@@ -24,7 +24,7 @@ from .reporter import (  # noqa: E402
     print_report,
     print_run_report,
 )
-from .scorer import find_persona, load_all_personas, score  # noqa: E402
+from .scorer import _slugify, find_persona, load_all_personas, score  # noqa: E402
 
 console = Console()
 
@@ -90,6 +90,40 @@ def _crawl(session: Session, first: UIProperties, count: int, timeout: int,
     return pages
 
 
+def _interactive_pass(props: UIProperties, personas: list[dict], persona: dict) -> None:
+    """Re-score one rendered page as the persona changes.
+
+    The page is rendered once, before the loop. Every persona after the first
+    is a re-score of the same ``UIProperties``, so a switch costs a report and
+    nothing else — no navigation and no new browser context.
+    """
+    slugs = [_slugify(p["name"]) for p in personas]
+    print_report(props, score(props, persona))
+    console.print(
+        f"[dim]Scored for[/dim] {_slugify(persona['name'])}[dim]. "
+        f"Type a persona to re-score: {', '.join(slugs)} — or 'q' to quit.[/dim]"
+    )
+
+    while True:
+        sys.stdout.write("persona> ")
+        sys.stdout.flush()
+        line = sys.stdin.readline()
+        if not line:  # EOF: a closed pipe ends the session instead of hanging
+            console.print()
+            return
+        slug = line.strip()
+        if slug.lower() in {"q", "quit", "exit"}:
+            return
+        if not slug:
+            continue
+        try:
+            persona = find_persona(personas, slug)
+        except ValueError as exc:
+            console.print(f"[yellow]{exc}[/yellow]")
+            continue
+        print_report(props, score(props, persona))
+
+
 def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
                        allow_origins: tuple[str, ...] = (),
                        allow_destructive: bool = False,
@@ -142,6 +176,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
               help="With --fix: render each rule, keep only the ones that do not lower the score.")
 @click.option("--compare", is_flag=True, default=False,
               help="Score against all five personas in one run.")
+@click.option("--interactive", "interactive_mode", is_flag=True, default=False,
+              help="Render once, then re-score the same page as you switch personas.")
 @click.option("--crawl", type=click.INT, default=0, show_default=True,
               help="Also audit up to N same-origin links found on the page.")
 @click.option("--agent", "agent_task", default=None,
@@ -163,8 +199,8 @@ def _run_agent_or_exit(url: str, task: str, persona: dict, timeout: int,
 @click.option("--output", "-o", "output_path", default=None,
               help="Output path for suggested CSS fixes (default: suggested_fixes.css).")
 def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, crawl,
-         agent_task, allow_origins, allow_destructive, deny_paths, deny_submit,
-         max_steps, screenshot_dir, fail_under, output_path):
+         interactive_mode, agent_task, allow_origins, allow_destructive, deny_paths,
+         deny_submit, max_steps, screenshot_dir, fail_under, output_path):
     """Evaluate a webpage's UI against a target audience persona."""
 
     console.quiet = bool(output_json)  # keep stdout clean for piping
@@ -189,6 +225,22 @@ def main(url, persona, timeout, output_json, suggest_fix, apply_fixes, compare, 
     except Exception as e:
         console.print(f"[red]Persona error:[/red] {e}")
         sys.exit(1)
+
+    if interactive_mode:
+        # One render, many scores: the flags below each mean a different pass
+        # over the site (or a single machine-readable payload), which a loop
+        # cannot honour.
+        if (agent_task or crawl or compare or suggest_fix or apply_fixes
+                or output_json or fail_under is not None):
+            console.print("[red]--interactive scores one rendered page in a loop: drop "
+                          "--agent, --crawl, --compare, --fix, --apply, --json and "
+                          "--fail-under.[/red]")
+            sys.exit(1)
+        with _session(timeout) as session:
+            with console.status(f"[cyan]Rendering {url}…[/cyan]"):
+                props = _extract_or_exit(session, url, timeout)
+        _interactive_pass(props, all_personas, persona_data)
+        sys.exit(0)
 
     if agent_task:
         # --agent is its own pass over the site: the model decides what to see,
