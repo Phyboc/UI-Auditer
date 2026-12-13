@@ -1,11 +1,11 @@
 # UI-Auditer — plan, status and decision record
 
-Last updated: **2026-12-09**
+Last updated: **2026-12-13**
 
 This is the durable record of the 6–7 week plan. Every phase is implemented and
 the last verification step is closed — a live run of the two policy tasks
 verified **2/2 on 2026-12-10** (`agent-policy-live.json`). The post-plan backlog
-is 4 of 8 items in. The live baseline that was meant to decide Week 6 is in
+is 5 of 8 items in. The live baseline that was meant to decide Week 6 is in
 `agent-eval-live.json`; it is partial because the free tier rate-limits the
 suite.
 
@@ -64,7 +64,10 @@ suite.
 | Item | Status and why |
 |---|---|
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
-| Post-plan backlog | **4 of 8 done.** Tap-target/landmark measurement with its axe cross-check, the weight-calibration tooling, screenshots in reports, and interactive persona switching. The rating study itself is not done; four items remain below. |
+| Post-plan backlog | **5 of 8 done.** Tap-target/landmark measurement with its axe
+  cross-check, the weight-calibration tooling, screenshots in reports,
+  interactive persona switching and the web UI wrapper. The rating study itself
+  is not done; three items remain below. |
 
 ## Foundation before the agent weeks
 
@@ -387,7 +390,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Full suite and scripted eval run on this commit.
 - [x] Live model path fixed, see "Model configuration" below.
 
-### Post-plan backlog (4 of 8 done)
+### Post-plan backlog (5 of 8 done)
 
 - [x] axe-core cross-check for tap targets, landmark structure and region coverage — see below.
 - [x] Weight-calibration tooling — the study is still pending, see below.
@@ -395,7 +398,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Screenshot capture for visual documentation in reports — see below.
 - [x] Interactive mode with real-time persona switching — see below.
 - [ ] ML model in place of the rule-based scoring functions.
-- [ ] Web UI wrapper (Flask/FastAPI).
+- [x] Web UI wrapper (FastAPI) — see below.
 - [ ] Publish to PyPI.
 
 ### Remaining plan
@@ -409,8 +412,6 @@ What is left, in the order it is worth doing:
 - **ML model.** Replace the five rule thresholds with a classifier trained on
   the rating study's labels, keeping the rule scorer as the fallback and as
   the evaluation baseline.
-- **Web UI wrapper.** Flask/FastAPI around `extract`/`score`/the report data,
-  one page at a time; no agent features at first.
 - **Publish to PyPI.** Confirm the name, bump from 0.1.0 and use trusted
   publishing; the wheel is already rebuilt and verified.
 
@@ -565,6 +566,42 @@ piped in rendered once, printed the Gen-Z report, then the elderly one, then
 exited 0 on `q`. Seven CLI tests pin it, including the single-render assertion,
 the unknown-slug path and both flag refusals.
 
+### Backlog item 5 — web UI (done)
+
+The CLI rendered once and exited, so a score could only be read from a terminal.
+A small FastAPI app now serves the same two calls — render, then score — one
+page at a time, and nothing else.
+
+- `ui_auditer/web.py` holds the measurement, the input rules and both views. It
+  imports FastAPI and uvicorn only when the app is built, so the CLI never needs
+  the extra.
+- `GET /` is one form: URL, persona, timeout and an "All personas" box. The audit
+  page shows each persona's overall score and grade, the five dimension bars,
+  its dealbreakers and recommendations, then the measurement behind them: tap
+  targets, landmarks and region findings.
+- `GET /api/audit?url=…&persona=…` returns the same record as JSON, with
+  `properties`, `results` and `a11y`; `compare=true` scores all five personas
+  from one render.
+- `normalise_url` accepts a bare host or http/https/file and refuses any other
+  scheme, because `Session.measure` would otherwise prefix `https://` to
+  `ftp://host`. A bad URL or persona is a 400 that names the fix; a browser
+  failure is a 502 whose message is the first line of the error.
+- `clamp_timeout` keeps a request between 1s and 120s, so a mistyped timeout
+  cannot hold a worker.
+- Everything page-supplied is escaped before it reaches the HTML, including the
+  title and the recommendations.
+- `--host` defaults to 127.0.0.1: the audit renders whatever URL it is given, so
+  a public bind would let anyone on the network choose what Chromium loads.
+- The extra is `.[web]` (FastAPI, uvicorn, python-multipart) and the second
+  entry point is `ui-auditer-web`.
+
+Verified on 2026-12-13 against the fixture site with a real browser: `GET /`
+returned 200, `POST /audit` returned 200 with the elderly report, and
+`/api/audit` returned 200 with 86/A, 6 tap targets and 1 dealbreaker. The same
+render scored 54/86/50/81/76 across the five personas, and `compare=true`
+returned five results. 17 tests in `tests/test_web.py` pin the routes, the input
+rules, the escaping and both error statuses.
+
 ## Model configuration (fixed 2026-12-01)
 
 The first live evaluation recorded `HTTPError: 404` on all 24 runs. OpenRouter's
@@ -601,8 +638,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **370 tests collected.**
-- Full suite: **370 passed**.
+- **387 tests collected.**
+- Full suite: **387 passed**.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
@@ -611,8 +648,9 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
   The 404 that made every run fail is gone, and the raw report is in
   `agent-eval-live.json`.
 - Wheel: `ui_auditer-0.1.0-py3-none-any.whl` rebuilt with `pip wheel .` on
-  2026-12-09, after the region, spacing, a11y, calibration and screenshot work
-  landed. It contains all fourteen modules plus `persona.json`, including
+  2026-12-09,   after the region, spacing, a11y, calibration and screenshot work
+  landed, and rebuilt on 2026-12-13 with `web.py`. It contains all fifteen
+  modules plus `persona.json`, including
   `is_spacing_exempt` and the `x`/`y` target geometry. The earlier wheel from
   2026-12-01 was a consistent but stale build: it predated `a11y.py` and
   `calibration.py`, so its reporter had no tap-target or landmark output.

@@ -40,6 +40,12 @@ dev = [
     "pytest-cov>=4.0",
     "ruff>=0.1.0",
 ]
+# The web UI is optional: the CLI never imports it.
+web = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "python-multipart>=0.0.9",
+]
 
 [project.urls]
 Homepage = "https://github.com/Phyboc/UI-Auditer"
@@ -48,6 +54,7 @@ Issues = "https://github.com/Phyboc/UI-Auditer/issues"
 
 [project.scripts]
 ui-auditer = "ui_auditer.cli:main"
+ui-auditer-web = "ui_auditer.web:main"
 
 [tool.setuptools.package-dir]
 "" = "."
