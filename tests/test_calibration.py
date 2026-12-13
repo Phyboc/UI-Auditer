@@ -9,15 +9,18 @@ import pytest
 
 from ui_auditer.calibration import (
     DIMENSIONS,
+    build_sheet,
     evaluate,
     features_from_breakdown,
     leave_one_out,
     mae,
+    merge_sheets,
     predict,
+    ratings_from_sheet,
     simplex_fit,
     spearman,
 )
-from ui_auditer.scorer import DEFAULT_WEIGHTS, resolve_weights, score
+from ui_auditer.scorer import DEFAULT_WEIGHTS, load_all_personas, resolve_weights, score
 from ui_auditer.extractor import UIProperties
 
 
@@ -205,6 +208,110 @@ class TestLeaveOneOut:
         rows, ratings, flags = rated_rows(KNOWN)
         folded = leave_one_out(rows, ratings, flags)
         assert folded["mae"] < mae([0.2] * 5, rows, ratings)
+
+
+PAGES = [
+    {"url": "https://example.com", "persona": "elderly"},
+    {"url": "https://example.com", "persona": "corporate"},
+    {"url": "https://example.com/pricing", "persona": "gen_z"},
+]
+
+
+def filled(sheet, rating=60.0):
+    """The same sheet with a rating in every row."""
+    return [dict(row, rating=str(rating)) for row in sheet]
+
+
+class TestRatingSheet:
+    def test_every_page_is_listed_once_and_unrated(self):
+        sheet = build_sheet(PAGES, load_all_personas())
+        assert len(sheet) == len(PAGES)
+        assert all(row["rating"] == "" for row in sheet)
+        assert {(row["url"], row["persona"]) for row in sheet} == {
+            (page["url"], page["persona"]) for page in PAGES
+        }
+
+    def test_rows_are_numbered_and_order_is_seeded(self):
+        first = build_sheet(PAGES, load_all_personas(), seed=7)
+        assert [row["row"] for row in first] == ["1", "2", "3"]
+        assert first == build_sheet(PAGES, load_all_personas(), seed=7)
+
+    def test_order_is_shuffled_not_given(self):
+        orders = {
+            tuple(row["persona"] for row in build_sheet(PAGES, load_all_personas(), seed=seed))
+            for seed in range(12)
+        }
+        assert len(orders) > 1
+
+    def test_unknown_persona_is_an_error(self):
+        with pytest.raises(ValueError, match="No persona matching 'nobody'"):
+            build_sheet([{"url": "https://example.com", "persona": "nobody"}],
+                        load_all_personas())
+
+    def test_duplicate_page_is_an_error(self):
+        with pytest.raises(ValueError, match="listed twice"):
+            build_sheet([PAGES[0], dict(PAGES[0])], load_all_personas())
+
+    def test_missing_url_or_an_empty_study_is_an_error(self):
+        with pytest.raises(ValueError, match="no pages"):
+            build_sheet([], load_all_personas())
+        with pytest.raises(ValueError, match="no url"):
+            build_sheet([{"url": "  ", "persona": "elderly"}], load_all_personas())
+
+    def test_a_filled_sheet_becomes_a_ratings_file(self):
+        rows = ratings_from_sheet(filled(build_sheet(PAGES, load_all_personas())))
+        assert len(rows) == len(PAGES)
+        assert all(row["rating"] == 60.0 for row in rows)
+        assert set(rows[0]) == {"url", "persona", "rating"}
+
+    def test_an_unrated_row_is_an_error_that_names_it(self):
+        sheet = filled(build_sheet(PAGES, load_all_personas()))
+        sheet[1]["rating"] = ""
+        with pytest.raises(ValueError, match=f"Row {sheet[1]['row']} has no rating"):
+            ratings_from_sheet(sheet)
+
+    def test_a_bad_rating_is_an_error(self):
+        sheet = filled(build_sheet(PAGES, load_all_personas()))
+        sheet[0]["rating"] = "good"
+        with pytest.raises(ValueError, match="not a number"):
+            ratings_from_sheet(sheet)
+        sheet[0]["rating"] = "101"
+        with pytest.raises(ValueError, match="outside 0-100"):
+            ratings_from_sheet(sheet)
+
+    def test_a_repeated_page_is_an_error(self):
+        sheet = filled(build_sheet(PAGES, load_all_personas()))
+        with pytest.raises(ValueError, match="repeats"):
+            ratings_from_sheet([sheet[0], dict(sheet[0])])
+
+    def test_merging_averages_the_raters(self):
+        sheet = build_sheet(PAGES, load_all_personas())
+        a = filled(sheet, rating=40.0)
+        b = filled(sheet, rating=70.0)
+        ratings, report = merge_sheets([a, b])
+        assert report == {"raters": 2, "rows": len(PAGES),
+                          "mean_spread": 30.0, "max_spread": 30.0}
+        assert all(row["rating"] == 55.0 for row in ratings)
+
+    def test_one_sheet_merges_to_its_own_ratings(self):
+        sheet = filled(build_sheet(PAGES, load_all_personas()), rating=63.0)
+        ratings, report = merge_sheets([sheet])
+        assert report["raters"] == 1 and report["max_spread"] == 0.0
+        assert all(row["rating"] == 63.0 for row in ratings)
+
+    def test_a_sheet_that_misses_a_page_is_an_error(self):
+        sheet = filled(build_sheet(PAGES, load_all_personas()))
+        with pytest.raises(ValueError, match="does not rate"):
+            merge_sheets([sheet, sheet[:-1]])
+
+    def test_a_sheet_with_an_unrated_row_cannot_be_merged(self):
+        sheet = build_sheet(PAGES, load_all_personas())
+        with pytest.raises(ValueError, match="has no rating"):
+            merge_sheets([filled(sheet), sheet])
+
+    def test_no_sheets_is_an_error(self):
+        with pytest.raises(ValueError, match="no sheets"):
+            merge_sheets([])
 
 
 class TestScorerWeights:

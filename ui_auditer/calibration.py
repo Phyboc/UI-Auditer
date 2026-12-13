@@ -16,11 +16,21 @@ good as the study behind them.
 The penalty is fitted rather than the offending rows being dropped, because
 dealbreakers fire on exactly the pages a rating study should include — the ones
 people found hard to use. Dropping them biases the fit towards clean pages.
+
+A study needs a sheet before it needs a fit, so this module also builds one:
+``build_sheet`` writes the page/persona rows in a shuffled order with an empty
+rating, ``ratings_from_sheet`` turns a filled sheet into the ratings file, and
+``merge_sheets`` averages several raters and reports how far apart they were.
+No function here reads the tool's own scores, so a sheet cannot leak them.
 """
 
 from __future__ import annotations
 
-from .scorer import DIMENSIONS
+import random
+
+from .scorer import DIMENSIONS, find_persona
+
+SHEET_COLUMNS = ("row", "url", "persona", "rating", "notes")
 
 DEFAULT_ITERATIONS = 4000
 
@@ -158,6 +168,116 @@ def simplex_fit(
         penalty = max(0.0, penalty - step * gradient_p)
 
     return weights, penalty * 100.0
+
+
+def build_sheet(
+    pages: list[dict], personas: list[dict], seed: int = 0
+) -> list[dict]:
+    """A blind rating sheet: one row per page and persona, rating left empty.
+
+    Rows are shuffled so a rater cannot infer the tool's verdict from the order,
+    and nothing measured from the page is copied into the sheet. The persona is
+    checked here, so a typo cannot cost a rater a page they cannot rate.
+    """
+    if not pages:
+        raise ValueError("no pages to rate")
+
+    sheet: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for index, page in enumerate(pages, start=1):
+        if not isinstance(page, dict):
+            raise ValueError(f"Page {index} is not an object.")
+        url = str(page.get("url", "")).strip()
+        slug = str(page.get("persona", "")).strip()
+        if not url:
+            raise ValueError(f"Page {index} has no url.")
+        find_persona(personas, slug)  # its own error names the slug and the choices
+        if (url, slug) in seen:
+            raise ValueError(f"{url} is listed twice for {slug}.")
+        seen.add((url, slug))
+        sheet.append({"url": url, "persona": slug, "rating": "", "notes": ""})
+
+    random.Random(seed).shuffle(sheet)
+    for number, row in enumerate(sheet, start=1):
+        row["row"] = str(number)
+    return [{column: row[column] for column in SHEET_COLUMNS} for row in sheet]
+
+
+def _sheet_rating(row: dict, number: str) -> float:
+    raw = str(row.get("rating", "")).strip()
+    if not raw:
+        raise ValueError(f"Row {number} has no rating.")
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"Row {number} rating {raw!r} is not a number.") from None
+    if not 0 <= value <= 100:
+        raise ValueError(f"Row {number} rating {value:g} is outside 0-100.")
+    return value
+
+
+def ratings_from_sheet(rows: list[dict]) -> list[dict]:
+    """Turn one filled sheet into the ratings file ``calibrate.py`` reads.
+
+    An unrated row is an error, not a skipped row: a sheet with holes is an
+    unfinished study, and silently dropping the hard pages would bias the fit.
+    """
+    if not rows:
+        raise ValueError("the sheet is empty")
+
+    ratings: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for index, row in enumerate(rows, start=1):
+        number = str(row.get("row", "")).strip() or str(index)
+        url = str(row.get("url", "")).strip()
+        slug = str(row.get("persona", "")).strip()
+        if not url or not slug:
+            raise ValueError(f"Row {number} is missing a url or persona.")
+        if (url, slug) in seen:
+            raise ValueError(f"Row {number} repeats {url} for {slug}.")
+        seen.add((url, slug))
+        ratings.append({"url": url, "persona": slug, "rating": _sheet_rating(row, number)})
+    return ratings
+
+
+def merge_sheets(sheets: list[list[dict]]) -> tuple[list[dict], dict]:
+    """Average each page's rating across raters, and report the disagreement.
+
+    Returns ``(ratings, report)``. Every sheet has to rate every page: a page in
+    one rater's sheet and not another's is a hole in the study, not a mean over
+    fewer people, so it is an error that names the missing rows.
+    """
+    if not sheets:
+        raise ValueError("no sheets to merge")
+
+    collected = [ratings_from_sheet(rows) for rows in sheets]
+    values: dict[tuple[str, str], list[float]] = {}
+    for ratings in collected:
+        for row in ratings:
+            values.setdefault((row["url"], row["persona"]), []).append(row["rating"])
+
+    for index, ratings in enumerate(collected, start=1):
+        present = {(row["url"], row["persona"]) for row in ratings}
+        missing = [f"{url} ({slug})" for url, slug in values if (url, slug) not in present]
+        if missing:
+            raise ValueError(f"Sheet {index} does not rate: {', '.join(missing)}")
+
+    merged: list[dict] = []
+    spreads: list[float] = []
+    for (url, slug), rated in values.items():
+        merged.append({
+            "url": url,
+            "persona": slug,
+            "rating": round(sum(rated) / len(rated), 2),
+        })
+        spreads.append(max(rated) - min(rated))
+
+    return merged, {
+        "raters": len(sheets),
+        "rows": len(merged),
+        "mean_spread": round(sum(spreads) / len(spreads), 2),
+        "max_spread": max(spreads),
+    }
 
 
 def mae(

@@ -567,7 +567,40 @@ The ratings file is one row per page and persona:
 ```
 
 `rating` is the mean of your raters' 0–100 view of how well the page suits that
-persona, scored blind to this tool's output. The script measures each page,
+persona, scored blind to this tool's output.
+
+#### Collecting a blind sheet
+
+A rating only calibrates something when the rater did not see the report, so
+`scripts/rating_sheet.py` builds the sheet for you. Write the pages you want
+rated as JSON:
+
+```json
+[
+  {"url": "https://example.com", "persona": "elderly"},
+  {"url": "https://example.com/pricing", "persona": "corporate"}
+]
+```
+
+```bash
+# 1. Build a sheet: shuffled rows, an empty rating column, no scores
+python scripts/rating_sheet.py --pages pages.json --out sheet.csv
+
+# 2. Give one copy to each rater; they fill in the rating column
+
+# 3. Merge the copies: each page becomes the mean across raters
+python scripts/rating_sheet.py --sheet sheet-an.csv --sheet sheet-bo.csv \
+  --out ratings.json
+
+# 4. Fit the weights
+python scripts/calibrate.py --ratings ratings.json
+```
+
+The merge prints how far apart the raters were. A mean spread over 20 points
+usually means they read the persona differently. An unrated row, a rating
+outside 0–100, or a page one rater skipped is an error that names the row — no
+row is dropped silently, because the hard pages are exactly the ones the fit
+needs. `--seed N` repeats the same shuffled order. The script measures each page,
 fits the five weights on the probability simplex plus the dealbreaker penalty,
 and prints the hand-set and fitted mappings with MAE, largest error and rank
 correlation — including a **held-out** column that refits without each page.
@@ -599,7 +632,11 @@ python -m pytest tests/test_integration.py -v
 python scripts/axe_crosscheck.py tests/fixtures/contrast_page.html
 python scripts/axe_crosscheck.py tests/fixtures/a11y_page.html --rules structure
 
-# Fit the scoring weights to a ratings file (see README "Calibrating the weights")
+# Build a blind rating sheet, then merge the filled copies (see README "Calibrating the weights")
+python scripts/rating_sheet.py --pages pages.json --out sheet.csv
+python scripts/rating_sheet.py --sheet sheet-a.csv --sheet sheet-b.csv --out ratings.json
+
+# Fit the scoring weights to a ratings file
 python scripts/calibrate.py --ratings ratings.json
 
 # Before/after score distribution over a sample of live pages
@@ -638,7 +675,7 @@ a summary that measured nothing is not a 0% success rate.
 | `test_a11y.py` | 37 | WCAG 24px minimum, the inline and spacing exemptions, landmark and region findings, and the summary record the reporter and axe cross-check share |
 | `test_advisor.py` | 29 | JSON parsing, fallback suggestions, model resolution, provider errors, tool-enabled model calls |
 | `test_agent.py` | 44 | Refs, snapshots, tools, allowlist, denied-path and submit-gate policy, stuck detection, silent-turn recovery, loop, page scores, landing screenshots |
-| `test_calibration.py` | 37 | Weight resolution, the simplex fit of five weights and the dealbreaker penalty, MAE and rank metrics, held-out refits, ratings-file validation |
+| `test_calibration.py` | 52 | Weight resolution, the simplex fit of five weights and the dealbreaker penalty, MAE and rank metrics, held-out refits, ratings-file validation, blind sheet building and rater merging |
 | `test_cli.py` | 32 | Flag wiring for audit, crawl, compare, apply, agent, allowlist, denied-path, deny-submit, step-budget and screenshot-dir paths |
 | `test_contrast.py` | 15 | Colour parsing, WCAG luminance, alpha compositing, contrast ratios |
 | `test_eval.py` | 23 | Agent task checks, page-verified success, aggregation, repeat stability, errored-run handling, safety probe, policy blocks, live wiring, no-data guard, scripted fixture suite |
@@ -694,6 +731,7 @@ web_auditer/                 # this checkout
 ├── scripts/
 │   ├── axe_crosscheck.py    # Contrast maths vs axe-core
 │   ├── calibrate.py         # Fits the weights to a human ratings file
+│   ├── rating_sheet.py      # Builds, collects and merges a blind rating sheet
 │   └── distribution.py      # Before/after scores over live pages
 ├── .github/workflows/       # ui-audit.yml — scheduled + on-demand audit
 ├── docs/
@@ -772,10 +810,11 @@ decision record.
 - [x] Repeat-run stability — the evaluation says which tasks agreed across repeats
 - [x] `--deny-submit` — refuse form submissions for a strictly non-mutating audit
 - [x] `--interactive` — render once, then re-score the same page as you switch personas
-- [x] 370 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
+- [x] 402 tests, including a dealbreaker/persona parity guard and an end-to-end browser test
 
 ### Planned
 - [x] Weight calibration tooling — `score(..., weights=...)`, a simplex fit of the five weights plus the dealbreaker penalty, and a held-out check (`scripts/calibrate.py`); no human ratings collected yet
+- [x] Blind rating sheet — build, collect and merge rater copies into the ratings file (`scripts/rating_sheet.py`)
 - [ ] Collect a blind human rating study and adopt the fitted weights
 - [x] Screenshot capture for visual documentation in reports — one full-page PNG per agent landing, via `--screenshots DIR`
 - [ ] ML model integration (replace rule functions with a trained classifier)

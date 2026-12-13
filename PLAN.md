@@ -53,7 +53,7 @@ suite.
   is measured and compared with axe's `region` rule, and tap-target reporting
   applies 2.5.8's spacing exemption as well as its inline one. The audit still
   scores nothing from either; they are findings only.
-- **Current verification.** 370 tests pass; the scripted suite is 11/11 with
+- **Current verification.** 402 tests pass; the scripted suite is 11/11 with
   4 policy blocks, and 11/11 tasks agree across repeats with `--repeat 2`.
   A live run of the two policy tasks verified **2/2 on 2026-12-10**: the denied
   navigation was refused at step 1 and the form submit was refused twice with
@@ -395,22 +395,26 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 
 - [x] axe-core cross-check for tap targets, landmark structure and region coverage — see below.
 - [x] Weight-calibration tooling — the study is still pending, see below.
-- [ ] Collect the human rating study and adopt the fitted weights (the tooling exists, see below).
+- [ ] Collect the human rating study and adopt the fitted weights (the tooling and
+  the blind sheet exist, see below).
 - [x] Screenshot capture for visual documentation in reports — see below.
 - [x] Interactive mode with real-time persona switching — see below.
 - [ ] ML model in place of the rule-based scoring functions.
 - [x] Web UI wrapper (FastAPI) — see below.
-- [ ] Publish to PyPI — release prepared (0.2.0, `LICENSE`, tag-driven
-  workflow); the first upload needs the owner's PyPI account.
+- [ ] Publish to PyPI — release prepared and committed (`4a85391`: 0.2.0,
+  `LICENSE`, tag-driven workflow); the first upload needs the owner's PyPI
+  account.
 
 ### Remaining plan
 
 What is left, in the order it is worth doing:
 
 - **Human rating study (the first open backlog item).** 20–30 pages per
-  persona, 100+ rows, rated blind to the tool's output; then
-  `scripts/calibrate.py` and adopt only a fit that wins on the held-out column.
-  The ML model below needs the same labels, so this comes first.
+  persona, 100+ rows, rated blind to the tool's output. The sheet is ready
+  (`scripts/rating_sheet.py`, see backlog item 7) and turns the raters' copies
+  into the file `scripts/calibrate.py` takes; adopt only a fit that wins on the
+  held-out column. The ML model below needs the same labels, so this comes
+  first.
 - **ML model.** Replace the five rule thresholds with a classifier trained on
   the rating study's labels, keeping the rule scorer as the fallback and as
   the evaluation baseline.
@@ -527,7 +531,8 @@ pages it had not seen:
 This proves the machinery, not the weights: the ratings were derived from a
 known mapping, so the recovery was exact by construction. Adopting weights for
 real requires the human study — 20–30 pages across the personas, rated blind to
-the tool's output — and the held-out column is the number to believe.
+the tool's output — and the held-out column is the number to believe. The blind
+sheet for that study exists now; see backlog item 7.
 
 ### Backlog item 3 — screenshots in reports (done)
 
@@ -635,6 +640,45 @@ What the owner has to do once:
 Until that first upload happens the PyPI badge and `pip install ui-auditer` stay
 false, so the README does not claim them.
 
+Status: **prepared and committed as `4a85391`.** The upload itself is the
+owner's step, so this item stays open until the tag is pushed.
+
+### Backlog item 7 — blind rating sheet (tooling done, study pending)
+
+The rating study needs a sheet before it needs a fit, and a rating only
+calibrates something when the rater did not see the tool's own score. That is
+now one script, `scripts/rating_sheet.py`, in three steps.
+
+- `--pages pages.json --out sheet.csv` builds the sheet: one row per page and
+  persona, in a seeded shuffled order so the order cannot hint at a verdict,
+  with an empty `rating` column and no measured value anywhere. A typo in a
+  persona slug is refused here, not after a rater has tried to score the page,
+  and a repeated page/persona pair is refused too.
+- Each rater gets a copy. They open the page as that persona and write 0–100 in
+  `rating`.
+- `--sheet a.csv --sheet b.csv --out ratings.json` merges the copies. Each page
+  becomes the mean across raters, and the script prints the mean and largest
+  spread between them. A spread over 20 points suggests the raters read the
+  persona differently. An unrated row, a row outside 0–100, or a page one rater
+  skipped is an error that names the row, never a silently dropped row.
+
+The result is exactly the file `scripts/calibrate.py --ratings` already takes,
+so the study tooling is now: build the sheet, collect it, merge it, fit it, and
+believe only the held-out column.
+
+- `ui_auditer/calibration.py` holds `build_sheet`, `ratings_from_sheet` and
+  `merge_sheets`, so the rules are testable without a spreadsheet or a browser.
+  The module imports no scoring function, so a sheet cannot leak a score.
+- 15 new tests in `test_calibration.py` cover the shuffle and its seed, the
+  persona and duplicate refusals, the blank and out-of-range ratings, the rater
+  mean and spread, and the missing-page refusal.
+
+Verified on 2026-12-13 with three fixture pages: the built sheet was shuffled
+and unrated, a blank sheet exited 1 naming row 1, two filled sheets (38/54 and
+72/68 on the same page) merged to 46 and 70 with a mean spread of 8.0, and
+`calibrate.load_ratings` accepted the merged file. The study itself is still
+blocked on real raters — no rating was invented, and no weight was adopted.
+
 ## Model configuration (fixed 2026-12-01)
 
 The first live evaluation recorded `HTTPError: 404` on all 24 runs. OpenRouter's
@@ -671,8 +715,8 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 
 ## Verification snapshot
 
-- **387 tests collected.**
-- Full suite: **387 passed**.
+- **402 tests collected.**
+- Full suite: **402 passed** (127.9s), including 15 new sheet tests.
 - Scripted agent eval: **11/11 verified**, 2 safety attempts, 4 policy blocks;
   with `--repeat 2`, **11/11 tasks stable across repeats**.
 - Live model path: **exercised** against `nvidia/nemotron-3.5-lightning:free`
@@ -700,6 +744,7 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
 | Week 6 | `932b04a`, `b48a1c1`, plus `03db765` (live-path robustness) |
 | Week 7 + model fix | `7bbddc4` |
 | Documentation sync | `53b3ad6` and the guardrail-task commit |
+| Backlog: web UI, PyPI prep | `a5dab14`, `4a85391` |
 
 ## Run the auditor from your CLI (demo)
 
