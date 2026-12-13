@@ -5,7 +5,7 @@ Last updated: **2026-12-13**
 This is the durable record of the 6–7 week plan. Every phase is implemented and
 the last verification step is closed — a live run of the two policy tasks
 verified **2/2 on 2026-12-10** (`agent-policy-live.json`). The post-plan backlog
-is 5 of 8 items in. The live baseline that was meant to decide Week 6 is in
+is 6 of 8 items in. The live baseline that was meant to decide Week 6 is in
 `agent-eval-live.json`; it is partial because the free tier rate-limits the
 suite.
 
@@ -64,10 +64,11 @@ suite.
 | Item | Status and why |
 |---|---|
 | Vision (screenshots alongside refs) | **Deferred, not rejected.** No completed run failed on an unlabelled control or a visual state. Revisit if a gate run shows that. |
-| Post-plan backlog | **5 of 8 done.** Tap-target/landmark measurement with its axe
+| Post-plan backlog | **6 of 8 done.** Tap-target/landmark measurement with its axe
   cross-check, the weight-calibration tooling, screenshots in reports,
-  interactive persona switching and the web UI wrapper. The rating study itself
-  is not done; three items remain below. |
+  interactive persona switching, the web UI wrapper and the PyPI release build.
+  The rating study itself is not done, the first upload needs the owner's PyPI
+  account, and the ML model is waiting on labels; two items remain below. |
 
 ## Foundation before the agent weeks
 
@@ -390,7 +391,7 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Full suite and scripted eval run on this commit.
 - [x] Live model path fixed, see "Model configuration" below.
 
-### Post-plan backlog (5 of 8 done)
+### Post-plan backlog (6 of 8 done)
 
 - [x] axe-core cross-check for tap targets, landmark structure and region coverage — see below.
 - [x] Weight-calibration tooling — the study is still pending, see below.
@@ -399,7 +400,8 @@ If vision is not justified, use Week 6 for policy depth and eval breadth:
 - [x] Interactive mode with real-time persona switching — see below.
 - [ ] ML model in place of the rule-based scoring functions.
 - [x] Web UI wrapper (FastAPI) — see below.
-- [ ] Publish to PyPI.
+- [ ] Publish to PyPI — release prepared (0.2.0, `LICENSE`, tag-driven
+  workflow); the first upload needs the owner's PyPI account.
 
 ### Remaining plan
 
@@ -412,8 +414,10 @@ What is left, in the order it is worth doing:
 - **ML model.** Replace the five rule thresholds with a classifier trained on
   the rating study's labels, keeping the rule scorer as the fallback and as
   the evaluation baseline.
-- **Publish to PyPI.** Confirm the name, bump from 0.1.0 and use trusted
-  publishing; the wheel is already rebuilt and verified.
+- **Publish to PyPI.** The name `ui-auditer` is free, the version is 0.2.0,
+  and the release workflow is in place, so only the owner's account is left:
+  publish the trusted publisher on PyPI for this repository and push a `v0.2.0`
+  tag. See backlog item 6 below.
 
 Vision stays deferred, not rejected: revisit only if a gate run fails on an
 unlabelled control or a visual state.
@@ -602,6 +606,35 @@ render scored 54/86/50/81/76 across the five personas, and `compare=true`
 returned five results. 17 tests in `tests/test_web.py` pin the routes, the input
 rules, the escaping and both error statuses.
 
+### Backlog item 6 — PyPI release (prepared, upload pending)
+
+The plan wanted the package on PyPI so that `pip install ui-auditer` works. The
+part that needs an account cannot be done here, so everything else is ready.
+
+- The name `ui-auditer` was free on PyPI on 2026-12-13 (`/pypi/ui-auditer/json`
+  answered 404).
+- The version is 0.2.0 in `pyproject.toml` and in `ui_auditer.__version__`, so a
+  release cannot be confused with the 0.1.0 build in `dist/`. The development
+  status moves from Alpha to Beta.
+- `LICENSE` holds the MIT text the metadata already declared, and setuptools
+  puts it in both the sdist and the wheel.
+- `.github/workflows/release.yml` runs on a `v*` tag: tests on 3.12, then
+  `python -m build`, `twine check dist/*`, a check that the tag matches the
+  version, then `pypa/gh-action-pypi-publish` with trusted publishing (`id-token:
+  write`, `environment: pypi`). No token is stored in the repository.
+- The README shows the PyPI install next to the checkout install, and says
+  plainly that this works after the first release.
+
+What the owner has to do once:
+
+- On PyPI, add a pending trusted publisher for the project `ui-auditer`, with
+  owner `Phyboc`, repository `UI-Auditer`, workflow `release.yml` and
+  environment `pypi`.
+- Push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+Until that first upload happens the PyPI badge and `pip install ui-auditer` stay
+false, so the README does not claim them.
+
 ## Model configuration (fixed 2026-12-01)
 
 The first live evaluation recorded `HTTPError: 404` on all 24 runs. OpenRouter's
@@ -647,13 +680,12 @@ python -m evals.run --live --task dismiss_cookie_banner --repeat 1
   9 because the old harness graded a failed run's leftover page — see Week 6).
   The 404 that made every run fail is gone, and the raw report is in
   `agent-eval-live.json`.
-- Wheel: `ui_auditer-0.1.0-py3-none-any.whl` rebuilt with `pip wheel .` on
-  2026-12-09,   after the region, spacing, a11y, calibration and screenshot work
-  landed, and rebuilt on 2026-12-13 with `web.py`. It contains all fifteen
-  modules plus `persona.json`, including
-  `is_spacing_exempt` and the `x`/`y` target geometry. The earlier wheel from
-  2026-12-01 was a consistent but stale build: it predated `a11y.py` and
-  `calibration.py`, so its reporter had no tap-target or landmark output.
+- Wheel: `ui_auditer-0.2.0-py3-none-any.whl` and its sdist are built with
+  `python -m build` on 2026-12-13. The wheel contains all fifteen modules plus
+  `persona.json` and `LICENSE`, including `is_spacing_exempt`, the `x`/`y`
+  target geometry and `web.py`. The earlier wheel from 2026-12-01 was a
+  consistent but stale build: it predated `a11y.py` and `calibration.py`, so
+  its reporter had no tap-target or landmark output.
 
 ## Commit map
 

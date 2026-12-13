@@ -1,17 +1,16 @@
 Metadata-Version: 2.4
 Name: ui-auditer
-Version: 0.1.0
+Version: 0.2.0
 Summary: Evaluate any webpage's UI against target audience personas — scored reports with actionable fixes.
 Author: Phyboc
-License: MIT
+License-Expression: MIT
 Project-URL: Homepage, https://github.com/Phyboc/UI-Auditer
 Project-URL: Repository, https://github.com/Phyboc/UI-Auditer
 Project-URL: Issues, https://github.com/Phyboc/UI-Auditer/issues
 Keywords: ui,ux,accessibility,audit,cli,playwright
-Classifier: Development Status :: 3 - Alpha
+Classifier: Development Status :: 4 - Beta
 Classifier: Environment :: Console
 Classifier: Intended Audience :: Developers
-Classifier: License :: OSI Approved :: MIT License
 Classifier: Operating System :: OS Independent
 Classifier: Programming Language :: Python :: 3
 Classifier: Programming Language :: Python :: 3.11
@@ -21,6 +20,7 @@ Classifier: Topic :: Software Development :: Testing
 Classifier: Topic :: Internet :: WWW/HTTP :: Browsers
 Requires-Python: >=3.11
 Description-Content-Type: text/markdown
+License-File: LICENSE
 Requires-Dist: playwright>=1.40
 Requires-Dist: click>=8.1
 Requires-Dist: rich>=13.0
@@ -34,6 +34,7 @@ Provides-Extra: web
 Requires-Dist: fastapi>=0.110; extra == "web"
 Requires-Dist: uvicorn>=0.29; extra == "web"
 Requires-Dist: python-multipart>=0.0.9; extra == "web"
+Dynamic: license-file
 
 <div align="center">
 
@@ -75,6 +76,7 @@ Requires-Dist: python-multipart>=0.0.9; extra == "web"
   - [AI‑Powered Fix Suggestions](#ai-powered-fix-suggestions)
   - [Custom Output Path](#custom-output-path)
   - [JSON Output](#json-output)
+  - [Web UI](#web-ui)
 - [Scoring Dimensions](#scoring-dimensions)
 - [Measurement & Limitations](#measurement--limitations)
 - [Testing](#testing)
@@ -106,7 +108,8 @@ Behind the scenes, it launches a **headless Chromium browser** (via Playwright) 
 | **Beautiful Terminal Reports** | Rich‑powered tables, color bars, and responsive layouts — looks great in any terminal width. |
 | **AI‑Generated CSS Fixes** | Pass `--fix` to get audience‑aware CSS suggestions from an LLM (OpenRouter), saved to a CSS file. |
 | **CI‑Friendly JSON Output** | `--json` flag dumps structured data for piping, automation, or dashboards (Rich output suppressed). |
-| **pip‑installable** | Install globally with `pip install .` — get a `ui-auditer` command available everywhere. |
+| **Local Web UI** | Optional FastAPI page and JSON API — one URL, one persona, the same scores as the CLI (`pip install -e ".[web]"` or `pip install "ui-auditer[web]"`). |
+| **pip‑installable** | `pip install .` from the checkout, or `pip install ui-auditer` once released — the `ui-auditer` command then works everywhere. |
 | **Offline‑First** | Base scoring is fully rule‑based — no API keys needed for core functionality. |
 
 ---
@@ -151,8 +154,15 @@ Behind the scenes, it launches a **headless Chromium browser** (via Playwright) 
 
 ### Installation
 
-Everything runs from this checkout. The package is not published to PyPI, so there is no
-`pip install ui-auditer` step — you install **this folder** and its dependencies.
+From PyPI, after the first release is published:
+
+```bash
+pip install ui-auditer
+pip install "ui-auditer[web]"     # adds the local web UI
+playwright install chromium
+```
+
+Until then, and for development, install **this folder** and its dependencies.
 
 ```bash
 # 1. Create and activate an isolated environment (recommended)
@@ -475,6 +485,29 @@ Example output (trimmed — `fixes` is `null` unless `--fix` is passed):
 
 ---
 
+### Web UI
+
+The web UI is an optional extra. It needs FastAPI and uvicorn; nothing else in the tool changes.
+
+```bash
+pip install -e ".[web]"
+ui-auditer-web                 # http://127.0.0.1:8000
+ui-auditer-web --port 8500
+```
+
+Open the page, type a URL and a persona, and press **Audit**. The result shows each persona's overall score and grade, the five dimension bars, its dealbreakers and recommendations, and the measurement behind them — tap targets, landmarks and region findings. Tick **All personas** to score all five from one render.
+
+The same record is available as JSON:
+
+```bash
+curl "http://127.0.0.1:8000/api/audit?url=https://example.com&persona=elderly"
+curl "http://127.0.0.1:8000/api/audit?url=https://example.com&compare=true"
+```
+
+The server binds to `127.0.0.1` only, because the audit renders whatever URL it is given. A bad URL or unknown persona answers 400 with the cause; a page that cannot be rendered answers 502. The web UI has no agent features — use the CLI for `--agent`, `--fix` and `--crawl`.
+
+---
+
 ## Scoring Dimensions
 
 | Dimension | Weight | What's Checked |
@@ -675,6 +708,7 @@ web_auditer/                 # this checkout
 │   ├── reporter.py          # Rich terminal renderer — tables, panels, colour bars
 │   ├── advisor.py           # LLM advisor — generates CSS fix suggestions & writes to file
 │   ├── fixer.py             # Closed-loop verification — re-renders each rule, keeps what helps
+│   ├── web.py               # Optional FastAPI web UI and JSON API (extra: .[web])
 │   └── persona.json         # 5 audience personas with preferences & dealbreakers
 ├── tests/
 │   ├── __init__.py
@@ -783,8 +817,8 @@ decision record.
 - [ ] Collect a blind human rating study and adopt the fitted weights
 - [x] Screenshot capture for visual documentation in reports — one full-page PNG per agent landing, via `--screenshots DIR`
 - [ ] ML model integration (replace rule functions with a trained classifier)
-- [ ] Web UI wrapper (Flask/FastAPI)
-- [ ] Publish to PyPI (`pip install ui-auditer`)
+- [x] Web UI wrapper (FastAPI) — one form, a JSON API, no agent features (`ui-auditer-web`)
+- [ ] Publish to PyPI (`pip install ui-auditer`) — the 0.2.0 sdist and wheel build, the `LICENSE` file and a tag-driven release workflow are ready; the first upload needs the owner's PyPI account
 
 ### ML Upgrade Path
 

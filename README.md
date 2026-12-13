@@ -70,8 +70,8 @@ Behind the scenes, it launches a **headless Chromium browser** (via Playwright) 
 | **Beautiful Terminal Reports** | Rich‑powered tables, color bars, and responsive layouts — looks great in any terminal width. |
 | **AI‑Generated CSS Fixes** | Pass `--fix` to get audience‑aware CSS suggestions from an LLM (OpenRouter), saved to a CSS file. |
 | **CI‑Friendly JSON Output** | `--json` flag dumps structured data for piping, automation, or dashboards (Rich output suppressed). |
-| **Local Web UI** | Optional FastAPI page and JSON API — one URL, one persona, the same scores as the CLI (`pip install -e ".[web]"`). |
-| **pip‑installable** | Install globally with `pip install .` — get a `ui-auditer` command available everywhere. |
+| **Local Web UI** | Optional FastAPI page and JSON API — one URL, one persona, the same scores as the CLI (`pip install -e ".[web]"` or `pip install "ui-auditer[web]"`). |
+| **pip‑installable** | `pip install .` from the checkout, or `pip install ui-auditer` once released — the `ui-auditer` command then works everywhere. |
 | **Offline‑First** | Base scoring is fully rule‑based — no API keys needed for core functionality. |
 
 ---
@@ -116,8 +116,15 @@ Behind the scenes, it launches a **headless Chromium browser** (via Playwright) 
 
 ### Installation
 
-Everything runs from this checkout. The package is not published to PyPI, so there is no
-`pip install ui-auditer` step — you install **this folder** and its dependencies.
+From PyPI, after the first release is published:
+
+```bash
+pip install ui-auditer
+pip install "ui-auditer[web]"     # adds the local web UI
+playwright install chromium
+```
+
+Until then, and for development, install **this folder** and its dependencies.
 
 ```bash
 # 1. Create and activate an isolated environment (recommended)
@@ -773,7 +780,7 @@ decision record.
 - [x] Screenshot capture for visual documentation in reports — one full-page PNG per agent landing, via `--screenshots DIR`
 - [ ] ML model integration (replace rule functions with a trained classifier)
 - [x] Web UI wrapper (FastAPI) — one form, a JSON API, no agent features (`ui-auditer-web`)
-- [ ] Publish to PyPI (`pip install ui-auditer`)
+- [ ] Publish to PyPI (`pip install ui-auditer`) — the 0.2.0 sdist and wheel build, the `LICENSE` file and a tag-driven release workflow are ready; the first upload needs the owner's PyPI account
 
 ### ML Upgrade Path
 

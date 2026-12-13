@@ -1,3 +1,4 @@
+LICENSE
 README.md
 pyproject.toml
 ./ui_auditer/_MEASURE_JS.py
@@ -44,6 +45,7 @@ ui_auditer/persona.json
 ui_auditer/policy.py
 ui_auditer/reporter.py
 ui_auditer/scorer.py
+ui_auditer/web.py
 ui_auditer.egg-info/PKG-INFO
 ui_auditer.egg-info/SOURCES.txt
 ui_auditer.egg-info/dependency_links.txt
